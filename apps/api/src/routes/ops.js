@@ -723,6 +723,11 @@ app.get("/ops/health", async (request, reply) => {
   });
   await check("redis", async () => ({ pong: await redis.ping() }));
   await check("print_queue", async () => one("SELECT status, COUNT(*)::integer FROM print_jobs GROUP BY status ORDER BY status LIMIT 1"));
+  await check("reservation_sync", async () => {
+    const pending = await one("SELECT COUNT(*)::integer AS pending_acks, MIN(created_at) AS oldest_pending_at FROM reservation_pending_acks WHERE status = 'pending'");
+    const cursor = await one("SELECT connector_id, last_cursor, updated_at FROM reservation_sync_state ORDER BY updated_at DESC LIMIT 1");
+    return { ...pending, cursor: cursor || null };
+  });
   await check("backups", async () => {
     const files = await listBackupFiles();
     return { count: files.length, latest: files[0] ?? null };

@@ -5,7 +5,7 @@ import { Activity, BellRing, Download, HardDrive, Plus, Printer, RefreshCw, Save
 import { t, money } from "./helpers";
 import { api, API_URL } from "../../../lib/api";
 
-export default function OpsView({ health, backups, settings, setSettings, locale, onRefresh, onSaved, onTestOnlineOrderAlert }) {
+export default function OpsView({ health, backups, settings, setSettings, locale, onRefresh, onSaved, onTestOnlineOrderAlert, onTestReservationAlert }) {
   const [busy, setBusy] = useState(false);
   const [cashDrawerBusy, setCashDrawerBusy] = useState(false);
   const [profiles, setProfiles] = useState(settings.printer_profiles || []);
@@ -99,13 +99,16 @@ export default function OpsView({ health, backups, settings, setSettings, locale
               <div className={`health-check ${check.ok ? "ok" : "bad"}`} key={check.name}>
                 <span>{check.name}</span>
                 <b>{check.ok ? "OK" : "FAIL"}</b>
-                <small>{check.error || `${check.latency_ms}ms`}</small>
+                <small>{check.error || (check.name === "reservation_sync"
+                  ? `${Number(check.data?.pending_acks || 0)} ${t(locale, "条待 ACK", "pending ACKs")} · ${check.data?.cursor?.last_cursor ?? t(locale, "暂无游标", "no cursor")}`
+                  : `${check.latency_ms}ms`)}</small>
               </div>
             ))}
           </div>
           <div className="ops-actions">
             <button type="button" onClick={onRefresh}><RefreshCw size={16} /><span>{t(locale, "刷新运维状态", "Refresh ops status")}</span></button>
             <button type="button" onClick={onTestOnlineOrderAlert}><BellRing size={16} /><span>{t(locale, "测试在线订单弹窗", "Test online-order alert")}</span></button>
+            <button type="button" onClick={onTestReservationAlert}><BellRing size={16} /><span>{t(locale, "测试预约弹窗", "Test reservation alert")}</span></button>
           </div>
         </article>
 

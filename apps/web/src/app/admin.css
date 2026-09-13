@@ -2526,6 +2526,63 @@ body[data-qypos-sidebar-collapsed="1"] .sidebar nav button span {
   gap: 14px;
 }
 
+.website-section-tabs {
+  width: fit-content;
+  margin: 0 0 16px;
+}
+
+.website-section-tabs button,
+.reservation-filter-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reservation-filter-tabs {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.reservation-status {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  background: #e2e8f0;
+}
+
+.reservation-status.is-confirmed,
+.reservation-status.is-completed {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.reservation-status.is-requested {
+  color: #9a3412;
+  background: #ffedd5;
+}
+
+.reservation-status.is-declined,
+.reservation-status.is-cancelled,
+.reservation-status.is-no_show {
+  color: #991b1b;
+  background: #fee2e2;
+}
+
+.notice-inline {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid #fed7aa;
+  border-radius: 10px;
+  color: #9a3412;
+  background: #fff7ed;
+  line-height: 1.5;
+}
+
 .online-order-meta {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -2763,6 +2820,98 @@ body[data-qypos-sidebar-collapsed="1"] .sidebar nav button span {
   box-shadow: 0 6px 16px rgba(22, 163, 74, .22);
 }
 
+.reservation-alert-modal {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 8px rgba(37, 99, 235, .15), 0 24px 80px rgba(15, 23, 42, .42);
+}
+
+.reservation-alert-modal .online-order-alert-ribbon {
+  background: #1d4ed8;
+}
+
+.reservation-alert-modal .online-order-alert-icon {
+  background: #2563eb;
+  box-shadow: 0 0 0 9px #dbeafe;
+}
+
+.reservation-alert-modal .online-order-alert-kicker,
+.reservation-alert-modal .online-order-alert-reference span,
+.reservation-alert-modal .online-order-alert-customer b {
+  color: #1d4ed8;
+}
+
+.reservation-alert-modal .online-order-alert-heading h2 {
+  color: #1e3a8a;
+}
+
+.reservation-alert-modal .reservation-alert-reference {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.reservation-alert-modal.is-requested {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 9px rgba(220, 38, 38, .2), 0 24px 80px rgba(15, 23, 42, .45);
+}
+
+.reservation-alert-modal.is-requested .online-order-alert-ribbon,
+.reservation-alert-modal.is-requested .online-order-alert-icon {
+  background: #dc2626;
+}
+
+.reservation-alert-modal.is-requested .online-order-alert-icon {
+  box-shadow: 0 0 0 9px #fee2e2;
+}
+
+.reservation-alert-facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.reservation-alert-facts div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 3px 8px;
+  padding: 12px;
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #1d4ed8;
+}
+
+.reservation-alert-facts span {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.reservation-alert-facts strong {
+  grid-column: 2;
+  color: #172554;
+  font-size: 18px;
+}
+
+.reservation-alert-customer b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reservation-review-notice {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.reservation-alert-view {
+  border-color: #1d4ed8;
+  background: #2563eb;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, .24);
+}
+
 @keyframes online-order-alert-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes online-order-alert-modal-in { from { transform: translateY(18px) scale(.97); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
 @keyframes online-order-alert-glow { 0%, 100% { box-shadow: 0 0 0 8px rgba(249, 115, 22, .15), 0 24px 80px rgba(15, 23, 42, .42); } 50% { box-shadow: 0 0 0 14px rgba(239, 68, 68, .25), 0 24px 80px rgba(15, 23, 42, .42); } }
@@ -2777,6 +2926,7 @@ body[data-qypos-sidebar-collapsed="1"] .sidebar nav button span {
   .online-order-alert-details { grid-template-columns: 1fr; }
   .online-order-alert-actions { flex-direction: column-reverse; }
   .online-order-alert-actions button { width: 100%; }
+  .reservation-alert-facts { grid-template-columns: 1fr; }
 }
 
 .delivery-page-intro {

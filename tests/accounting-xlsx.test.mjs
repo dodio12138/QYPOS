@@ -3,7 +3,8 @@ import test from "node:test";
 
 import {
   buildAccountingWorkbookSheets,
-  buildAccountingXlsx
+  buildAccountingXlsx,
+  styleSheetRows
 } from "../apps/api/src/services/accounting-xlsx.js";
 
 const options = {
@@ -23,7 +24,8 @@ const options = {
       service_charge: 0,
       revenue: 12,
       average_ticket: 12
-    }
+    },
+    websiteSales: { orders: 1, items_sold: 2, gross_sales: 18.5, average_order: 18.5, currency: "GBP" }
   },
   orderRows: [{
     business_day: "2026-07-01",
@@ -55,19 +57,30 @@ const options = {
     change_due: 0,
     retained_amount: 0
   }],
+  websiteOrderRows: [{
+    external_reference: "GN-WEB-1",
+    external_order_id: "website-order-1",
+    source_created_at: "2026-07-01T14:00:00.000Z",
+    received_at: "2026-07-01T14:00:03.000Z",
+    payment_status: "Captured",
+    items_sold: 2,
+    currency: "GBP",
+    total_minor: 1850
+  }],
   settings: { currency: "GBP", prices_include_tax: true },
   generatedAt: "2026-07-02T09:00:00.000Z",
   timeZone: "Europe/London"
 };
 
-test("builds four accounting workbook sheets from the shared export model", () => {
+test("builds accounting workbook sheets including website sales", () => {
   const sheets = buildAccountingWorkbookSheets(options);
 
   assert.deepEqual(sheets.map((sheet) => sheet.name), [
     "说明与汇总 Summary",
     "支付对账 Payments",
     "每日汇总 Daily",
-    "订单账簿 Orders"
+    "订单账簿 Orders",
+    "网站销售 Website"
   ]);
   assert.equal(sheets[1].rows[0][0], "支付方式 / Payment method");
   assert.equal(sheets[2].rows[0][0], "日期 / Date");
@@ -76,6 +89,7 @@ test("builds four accounting workbook sheets from the shared export model", () =
   assert.equal(sheets[2].rows[1][14], 12);
   assert.equal(sheets[3].rows[0][0], "业务日期 / Business date");
   assert.equal(sheets[3].rows[1][1], "D260701-001");
+  assert.ok(sheets[4].rows.some((row) => row.includes("GN-WEB-1")));
 });
 
 test("writes a valid XLSX zip buffer", async () => {
@@ -84,4 +98,14 @@ test("writes a valid XLSX zip buffer", async () => {
   assert.ok(Buffer.isBuffer(buffer));
   assert.equal(buffer.subarray(0, 2).toString("ascii"), "PK");
   assert.ok(buffer.length > 5000);
+});
+
+test("formats website summary money with two decimal places", () => {
+  const websiteSheet = buildAccountingWorkbookSheets(options)[4];
+  const styledRows = styleSheetRows(websiteSheet.rows, 4);
+  const grossSalesRow = styledRows.find((row) => row[0]?.value === "网站营业额 / Website gross sales (GBP)");
+  const averageOrderRow = styledRows.find((row) => row[0]?.value === "网站客单价 / Website average order (GBP)");
+
+  assert.equal(grossSalesRow[1].format, "#,##0.00");
+  assert.equal(averageOrderRow[1].format, "#,##0.00");
 });

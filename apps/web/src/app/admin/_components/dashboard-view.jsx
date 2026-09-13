@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Banknote, Calculator, CreditCard, DollarSign, Percent, Receipt, Wallet } from "lucide-react";
+import { Banknote, Calculator, CreditCard, DollarSign, Globe2, Percent, Receipt, ShoppingBag, Wallet } from "lucide-react";
 import { labelOf } from "../../../lib/api";
 import MetricCard from "./metric-card";
 
@@ -25,6 +25,8 @@ export default function Dashboard({ dashboard, auditLogs, locale, currency }) {
   const yesterdaySummary = dashboard?.yesterdaySummary || null;
   const deliverySales = dashboard?.deliverySales || null;
   const deliverySalesYesterday = dashboard?.deliverySalesYesterday || null;
+  const websiteSales = dashboard?.websiteSales || null;
+  const websiteSalesYesterday = dashboard?.websiteSalesYesterday || null;
   const deliveryPlatforms = [
     ["deliveroo", t(locale, "Deliveroo", "Deliveroo")],
     ["ubereats", t(locale, "Uber Eats", "Uber Eats")]
@@ -99,6 +101,26 @@ export default function Dashboard({ dashboard, auditLogs, locale, currency }) {
           />
         );
       })}
+      <section className="wide-list dashboard-list" style={{ marginTop: 0 }}>
+        <div className="panel-title split delivery-sales-heading">
+          <h2>{t(locale, "今日网站销售", "Today’s website sales")}</h2>
+          <small className="muted">{t(locale, "已付款网站订单独立统计，避免与店内 POS 重复记账", "Captured website orders are tracked separately to avoid double counting with POS sales")}</small>
+        </div>
+        <div className="dashboard delivery-dashboard-cards" style={{ marginTop: 10 }}>
+          {[
+            [t(locale, "网站营业额", "Website gross sales"), "gross_sales", Globe2, "money"],
+            [t(locale, "网站订单", "Website orders"), "orders", Receipt, "number"],
+            [t(locale, "网站菜品份数", "Website items sold"), "items_sold", ShoppingBag, "number"],
+            [t(locale, "网站客单价", "Website average order"), "average_order", CreditCard, "money"]
+          ].map(([label, key, Icon, kind]) => {
+            const current = Number(websiteSales?.[key] || 0);
+            const previous = Number(websiteSalesYesterday?.[key] || 0);
+            const delta = websiteSalesYesterday ? pctDelta(current, previous) : null;
+            const normalizedDelta = delta ?? (websiteSalesYesterday && previous === 0 && current > 0 ? 100 : null);
+            return <MetricCard key={key} title={label} icon={Icon} value={kind === "money" ? money(current, websiteSales?.currency || currency, locale) : new Intl.NumberFormat(locale).format(current)} deltaPercent={normalizedDelta} changeText={websiteSalesYesterday ? (kind === "money" ? signedMoney(current - previous, websiteSales?.currency || currency, locale) : `${current - previous >= 0 ? "+" : ""}${current - previous}`) : ""} compareText={websiteSalesYesterday ? t(locale, "较昨日", "vs yesterday") : ""} />;
+          })}
+        </div>
+      </section>
       <section className="wide-list dashboard-list" style={{ marginTop: 0 }}>
         <div className="panel-title split delivery-sales-heading">
           <h2>{t(locale, "今日外卖平台", "Today’s delivery platforms")}</h2>

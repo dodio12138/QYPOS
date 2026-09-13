@@ -186,6 +186,7 @@ export function buildAccountingRows({
   report,
   orderRows = [],
   paymentRows = [],
+  websiteOrderRows = [],
   settings = {},
   generatedAt = new Date(),
   timeZone = "Europe/London"
@@ -362,7 +363,35 @@ export function buildAccountingRows({
         order.discount_reason || "",
         order.notes || ""
       ];
-    })
+    }),
+    [],
+    ["网站销售 / Website Sales"],
+    ["统计说明 / Scope", "网站已捕获付款订单快照，独立于店内 POS 订单及付款，避免重复记账 / Captured website-order snapshots, kept separate from POS orders and payments to avoid double counting"],
+    ["网站订单数 / Website orders", numberOf(report.websiteSales?.orders)],
+    ["网站菜品份数 / Website items sold", numberOf(report.websiteSales?.items_sold)],
+    [`网站营业额 / Website gross sales (${report.websiteSales?.currency || currency})`, moneyNumber(report.websiteSales?.gross_sales)],
+    [`网站客单价 / Website average order (${report.websiteSales?.currency || currency})`, moneyNumber(report.websiteSales?.average_order)],
+    [],
+    [
+      "网站订单号 / Website reference",
+      "网站订单 ID / Website order ID",
+      "网站下单时间 / Website created at",
+      "POS 接收时间 / POS received at",
+      "付款状态 / Payment status",
+      "菜品份数 / Items sold",
+      "币种 / Currency",
+      "订单总额 / Order total (source currency)"
+    ],
+    ...websiteOrderRows.map((order) => [
+      order.external_reference,
+      order.external_order_id,
+      timestampCell(order.source_created_at, timeZone),
+      timestampCell(order.received_at, timeZone),
+      order.payment_status,
+      numberOf(order.items_sold),
+      String(order.currency || currency).toUpperCase(),
+      moneyNumber(numberOf(order.total_minor) / 100)
+    ])
   ];
 
   return rows;

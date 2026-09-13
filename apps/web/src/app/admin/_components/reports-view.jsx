@@ -344,6 +344,19 @@ export default function ReportsAnalytics({ report, setReport, locale, currency }
       compareText: comparisonReport ? t(locale, `较${compareLabel}`, `vs ${compareLabel}`) : ""
     };
   };
+  const websiteMetric = (key, valueKind = "money") => {
+    const current = Number(report?.websiteSales?.[key] || 0);
+    const previous = comparisonReport ? Number(comparisonReport?.websiteSales?.[key] || 0) : 0;
+    const delta = comparisonReport ? pctDelta(current, previous) : null;
+    const change = current - previous;
+    const websiteCurrency = report?.websiteSales?.currency || currency;
+    return {
+      value: valueKind === "number" ? new Intl.NumberFormat(locale).format(current) : money(current, websiteCurrency, locale),
+      deltaPercent: delta ?? (comparisonReport && previous === 0 && current > 0 ? 100 : null),
+      changeText: comparisonReport ? (valueKind === "number" ? signedNumber(change, locale) : signedMoney(change, websiteCurrency, locale)) : "",
+      compareText: comparisonReport ? t(locale, `较${compareLabel}`, `vs ${compareLabel}`) : ""
+    };
+  };
   const dailyAverageOrders = totalOrders && (report?.byDay || []).length
     ? totalOrders / (report.byDay.length || 1)
     : 0;
@@ -433,6 +446,22 @@ export default function ReportsAnalytics({ report, setReport, locale, currency }
                   compareText={comparisonReport ? t(locale, `较${compareLabel}`, `vs ${compareLabel}`) : ""}
                 />
               );
+            })}
+          </section>
+
+          <section className="wide-list dashboard-list reports-summary-cards">
+            <div className="panel-title split delivery-sales-heading" style={{ gridColumn: "1 / -1" }}>
+              <h3>{t(locale, "网站销售", "Website sales")}</h3>
+              <small className="muted">{t(locale, "已捕获付款的网站订单独立统计，并包含在 CSV / Excel 导出中", "Captured website orders are tracked separately and included in CSV / Excel exports")}</small>
+            </div>
+            {[
+              [t(locale, "网站营业额", "Website gross sales"), "gross_sales", CloudDownload, "money"],
+              [t(locale, "网站订单", "Website orders"), "orders", Hash, "number"],
+              [t(locale, "网站菜品份数", "Website items sold"), "items_sold", ShoppingBag, "number"],
+              [t(locale, "网站客单价", "Website average order"), "average_order", CreditCard, "money"]
+            ].map(([title, key, Icon, kind]) => {
+              const metric = websiteMetric(key, kind);
+              return <MetricCard key={`website-${key}`} showTrend={Boolean(comparisonReport)} title={title} icon={Icon} value={metric.value} deltaPercent={metric.deltaPercent} changeText={metric.changeText} compareText={metric.compareText} />;
             })}
           </section>
 

@@ -66,6 +66,7 @@ import MenuAdmin, { MenuAvailabilityAdmin } from "./_components/menu-admin";
 import DeliverySalesView from "./_components/delivery-sales-view";
 import OnlineOrdersView from "./_components/online-orders-view";
 import OnlineOrderAlertModal from "./_components/online-order-alert-modal";
+import ReservationAlertModal from "./_components/reservation-alert-modal";
 import LotteryView from "./_components/lottery-view";
 
 const tabs = [
@@ -375,6 +376,8 @@ export default function AdminPage() {
   const [notice, setNotice] = useState("");
   const [onlineOrderAlerts, setOnlineOrderAlerts] = useState([]);
   const [onlineOrderPrintBusy, setOnlineOrderPrintBusy] = useState(false);
+  const [reservationAlerts, setReservationAlerts] = useState([]);
+  const [requestedReservationId, setRequestedReservationId] = useState(null);
   const noticeTimerRef = useRef(null);
 
   const locale = settings?.locale || "zh-CN";
@@ -496,6 +499,34 @@ export default function AdminPage() {
     if (message) showNotice(message);
   }
 
+  function enqueueReservationAlert(summary) {
+    if (!summary?.id) return;
+    const alertKey = String(summary.id);
+    setReservationAlerts((current) => current.some((item) => item.alertKey === alertKey)
+      ? current
+      : [...current, { ...summary, alertKey }]);
+    if (!summary.test) {
+      api(`/ops/reservations/${encodeURIComponent(summary.id)}`)
+        .then((detail) => setReservationAlerts((current) => current.map((item) => item.alertKey === alertKey ? { ...item, ...detail, alertKey } : item)))
+        .catch(() => {});
+    }
+  }
+
+  function closeReservationAlert(message) {
+    setReservationAlerts((current) => current.slice(1));
+    if (message) showNotice(message);
+  }
+
+  function viewReservationAlert() {
+    const reservation = reservationAlerts[0];
+    if (!reservation) return;
+    if (!reservation.test) setRequestedReservationId(reservation.id);
+    setActiveTab("online-orders");
+    closeReservationAlert(reservation.test
+      ? t(locale, "测试预约提示已关闭", "Test reservation alert closed")
+      : t(locale, "已打开网站预约详情", "Website reservation details opened"));
+  }
+
   async function acceptOnlineOrderAlert() {
     const order = onlineOrderAlerts[0];
     if (!order) return;
@@ -516,6 +547,16 @@ export default function AdminPage() {
       showNotice(t(locale, "测试弹窗已发送到当前后台窗口", "Test alert sent to the current admin window"));
     } catch (error) {
       showNotice(error.message || t(locale, "测试弹窗发送失败", "Failed to send test alert"));
+    }
+  }
+
+  async function testReservationAlert() {
+    try {
+      const result = await api("/ops/reservations/test-alert", { method: "POST" });
+      enqueueReservationAlert(result.reservation);
+      showNotice(t(locale, "测试预约弹窗已发送到当前后台窗口", "Test reservation alert sent to the current admin window"));
+    } catch (error) {
+      showNotice(error.message || t(locale, "测试预约弹窗发送失败", "Failed to send test reservation alert"));
     }
   }
 
@@ -551,6 +592,7 @@ export default function AdminPage() {
   }
 
   const clearRequestedOrder = useCallback(() => setRequestedOrderId(null), []);
+  const clearRequestedReservation = useCallback(() => setRequestedReservationId(null), []);
 
   async function enterAdminTab(id) {
     try {
@@ -617,6 +659,12 @@ export default function AdminPage() {
           if (hasAnyPermission(user, ["print_receipt"])) enqueueOnlineOrderAlert(msg.data);
           return;
         }
+        if (type === "reservation.received") {
+          console.info("[QYPOS] Admin received reservation.received", msg.data?.id || "unknown");
+          window.dispatchEvent(new Event("qypos:reservation-received"));
+          if (msg.data?.inserted !== false && hasAnyPermission(user, ["manage_ops"])) enqueueReservationAlert(msg.data);
+          return;
+        }
       } catch {
         // ignore parse errors, fall through to full refresh
       }
@@ -677,7 +725,7 @@ export default function AdminPage() {
           </div>
           <div className="top-actions">
             <span className="user-chip" title={`${user.name} · ${roleLabel(user.role, locale)}`}><User size={16} /><span className="user-chip-label">{user.name} · {roleLabel(user.role, locale)}</span></span>
-            <span className={`realtime-status ${wsStatus}`} title={t(locale, "网站订单实时连接状态", "Website order realtime connection status")}>
+            <span className={`realtime-status ${wsStatus}`} title={t(locale, "网站订单与预约实时连接状态", "Website order and reservation realtime connection status")}>
               <span className="realtime-status-label">{t(locale, "实时", "Live")}: {wsStatus === "connected" ? t(locale, "已连接", "Connected") : wsStatus === "connecting" ? t(locale, "连接中", "Connecting") : wsStatus === "error" ? t(locale, "异常", "Error") : t(locale, "已断开", "Disconnected")}</span>
             </span>
             <a className="link-button" href="/" title={locale === "en-GB" ? "POS" : "点餐前台"} aria-label={locale === "en-GB" ? "POS" : "点餐前台"}>
@@ -720,9 +768,9 @@ export default function AdminPage() {
         {activeTab === "settings" && settings && <SettingsView settings={settings} setSettings={setSettings} locale={locale} onSaved={refresh} adminAuthorized={adminGrantTab === "settings"} />}
         {activeTab === "layout" && <LayoutView layout={layout} onSaved={refresh} />}
         {activeTab === "users" && <UsersView usersList={usersList} rolesList={rolesList} onSaved={async () => { await refresh(); await refreshUsers(); }} />}
-        {activeTab === "ops" && settings && <OpsView health={opsHealth} backups={backups} settings={settings} setSettings={setSettings} locale={locale} onRefresh={refreshOps} onSaved={async () => { await refresh(); await refreshOps(); }} onTestOnlineOrderAlert={testOnlineOrderAlert} />}
+        {activeTab === "ops" && settings && <OpsView health={opsHealth} backups={backups} settings={settings} setSettings={setSettings} locale={locale} onRefresh={refreshOps} onSaved={async () => { await refresh(); await refreshOps(); }} onTestOnlineOrderAlert={testOnlineOrderAlert} onTestReservationAlert={testReservationAlert} />}
         {activeTab === "delivery" && <DeliverySalesView locale={locale} currency={currency} onNotify={showNotice} />}
-        {activeTab === "online-orders" && <OnlineOrdersView locale={locale} currency={currency} onNotify={showNotice} />}
+        {activeTab === "online-orders" && <OnlineOrdersView locale={locale} currency={currency} onNotify={showNotice} requestedReservationId={requestedReservationId} onRequestedReservationOpened={clearRequestedReservation} />}
         {activeTab === "lottery" && <LotteryView locale={locale} user={user} onOpenOrder={openOrderFromLottery} onNotify={showNotice} />}
       </section>
       <OnlineOrderAlertModal
@@ -732,6 +780,12 @@ export default function AdminPage() {
         busy={onlineOrderPrintBusy}
         onDismiss={() => closeOnlineOrderAlert(t(locale, "已关闭在线订单提示", "Online-order alert dismissed"))}
         onAccept={acceptOnlineOrderAlert}
+      />
+      <ReservationAlertModal
+        reservation={onlineOrderAlerts[0] ? null : reservationAlerts[0]}
+        locale={locale}
+        onDismiss={() => closeReservationAlert(t(locale, "已将预约提示留待稍后处理", "Reservation left for later"))}
+        onView={viewReservationAlert}
       />
       {adminGateTarget && <AdminGateModal tab={adminGateTarget} locale={locale} tabs={tabs} onCancel={() => setAdminGateTarget(null)} onGranted={enterAdminTab} />}
     </main>

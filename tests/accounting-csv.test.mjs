@@ -19,7 +19,8 @@ const report = {
     service_charge: 0,
     revenue: 15,
     average_ticket: 15
-  }
+  },
+  websiteSales: { orders: 1, items_sold: 2, gross_sales: 18.5, average_order: 18.5, currency: "GBP" }
 };
 
 const orderRows = [
@@ -84,6 +85,16 @@ test("builds a bilingual accountant-friendly CSV with reconciliation sections", 
       change_due: 0,
       retained_amount: 2
     }],
+    websiteOrderRows: [{
+      external_reference: "GN-WEB-1",
+      external_order_id: "website-order-1",
+      source_created_at: "2026-07-01T14:00:00.000Z",
+      received_at: "2026-07-01T14:00:03.000Z",
+      payment_status: "Captured",
+      items_sold: 2,
+      currency: "GBP",
+      total_minor: 1850
+    }],
     settings: { currency: "GBP", prices_include_tax: true },
     generatedAt: "2026-07-02T09:00:00.000Z",
     timeZone: "Europe/London"
@@ -94,6 +105,9 @@ test("builds a bilingual accountant-friendly CSV with reconciliation sections", 
   assert.match(csv, /支付方式汇总 \/ Payment Method Summary/);
   assert.match(csv, /每日汇总 \/ Daily Summary/);
   assert.match(csv, /已结账订单账簿 \/ Paid Order Ledger/);
+  assert.match(csv, /网站销售 \/ Website Sales/);
+  assert.match(csv, /GN-WEB-1/);
+  assert.match(csv, /网站营业额 \/ Website gross sales \(GBP\)",18.5/);
   assert.match(csv, /现金实收入账 \/ Cash recorded income \(GBP\)/);
   assert.match(csv, /银行卡实收入账 \/ Card recorded income \(GBP\)/);
   assert.match(csv, /"2026-07-01 13:00:00"/);

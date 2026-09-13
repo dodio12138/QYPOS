@@ -198,6 +198,26 @@ docker compose up --build
 
 后台还提供“每天两次自动同步”开关。开启后按英国时间 14:00、23:00 同步，关闭后只保留手动同步。
 
+### 网站订单与预约同步
+
+`online-order-connector` 同时接收 Granny Noodles 网站的已付款订单和预约。两类事件使用独立游标；预约会在本地事务中保存待 ACK 记录，网站 ACK 暂时失败时会在重启后继续补发。在 `.env` 中配置网站地址和服务端密钥：
+
+```env
+ONLINE_ORDER_BASE_URL=https://grannynoodles.co.uk
+ONLINE_ORDER_SYNC_SECRET=replace_with_shared_secret
+ONLINE_ORDER_IMPORT_SECRET=replace_with_local_import_secret
+ONLINE_ORDER_CONNECTOR_ID=qypos-main-till
+
+# 留空时沿用上面的地址和密钥；预约游标仍然独立
+RESERVATION_BASE_URL=
+RESERVATION_SYNC_SECRET=
+RESERVATION_IMPORT_SECRET=
+RESERVATION_CONNECTOR_ID=qypos-main-till
+RESERVATION_CURSOR=0
+```
+
+密钥只供 API 和 Connector 容器使用，不要放入 `NEXT_PUBLIC_*`。后台“网站”页面统一显示预约和网络订单；预约日期与时间按 `Europe/London` 墙上时间直接展示。
+
 ### Dojo 刷卡机（Pay at Counter）
 
 QYPOS 支持通过 Dojo Go 终端收款，同时保留现金、刷卡、扫码和其他方式的手工记账。请在 `.env` 中配置：

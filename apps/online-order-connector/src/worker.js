@@ -150,6 +150,12 @@ function assertRemoteUrl(value, allowInsecure) {
   return url.toString().replace(/\/$/, "");
 }
 
+function connectorError(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
 export function connectorConfig(env = process.env) {
   const allowInsecure = env.ONLINE_ORDER_ALLOW_INSECURE === "true";
   return {
@@ -165,6 +171,21 @@ export function connectorConfig(env = process.env) {
     closeTime: env.ONLINE_ORDER_CLOSE_TIME || DEFAULT_MONITOR_CLOSE_TIME,
     timeZone: env.ONLINE_ORDER_TIME_ZONE || DEFAULT_MONITOR_TIME_ZONE,
     closedCheckMs: Number(env.ONLINE_ORDER_CLOSED_CHECK_MS) || DEFAULT_CLOSED_CHECK_MS
+  };
+}
+
+export function reservationConnectorConfig(env = process.env) {
+  const allowInsecure = (env.RESERVATION_ALLOW_INSECURE || env.ONLINE_ORDER_ALLOW_INSECURE) === "true";
+  const baseUrlValue = env.RESERVATION_BASE_URL || env.ONLINE_ORDER_BASE_URL || "";
+  return {
+    baseUrl: baseUrlValue ? assertRemoteUrl(baseUrlValue, allowInsecure) : "",
+    syncSecret: env.RESERVATION_SYNC_SECRET || env.ONLINE_ORDER_SYNC_SECRET || "",
+    importSecret: env.RESERVATION_IMPORT_SECRET || env.ONLINE_ORDER_IMPORT_SECRET || env.RESERVATION_SYNC_SECRET || env.ONLINE_ORDER_SYNC_SECRET || "",
+    connectorId: env.RESERVATION_CONNECTOR_ID || env.ONLINE_ORDER_CONNECTOR_ID || "restaurant-pos-1",
+    cursor: env.RESERVATION_CURSOR || "0",
+    localApiUrl: (env.QYPOS_API_URL || "http://127.0.0.1:4000").replace(/\/$/, ""),
+    reconnectMinMs: Number(env.RESERVATION_RECONNECT_MIN_MS) || DEFAULT_RECONNECT_MIN_MS,
+    reconnectMaxMs: Number(env.RESERVATION_RECONNECT_MAX_MS) || DEFAULT_RECONNECT_MAX_MS
   };
 }
 
@@ -185,7 +206,7 @@ export class OnlineOrderConnector {
       ...signedHeaders({ secret, method: options.method || "GET", url, body, includeQuery })
     };
     const response = await this.fetchWithTimeout(url, { ...options, headers });
-    if (!response.ok) throw new Error(`online order request failed (${response.status})`);
+    if (!response.ok) throw connectorError(`online order request failed (${response.status})`, response.status);
     return response.json();
   }
 
@@ -312,9 +333,143 @@ export class OnlineOrderConnector {
   }
 }
 
+export class ReservationConnector extends OnlineOrderConnector {
+  async requestJson(url, options = {}, { secret, includeQuery = true } = {}) {
+    const body = options.body || "";
+    const headers = {
+      Accept: "application/json",
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(options.headers || {}),
+      ...signedHeaders({ secret, method: options.method || "GET", url, body, includeQuery })
+    };
+    const response = await this.fetchWithTimeout(url, { ...options, headers });
+    if (!response.ok) throw connectorError(`reservation request failed (${response.status})`, response.status);
+    return response.json();
+  }
+
+  async loadCursor() {
+    if (!this.config.localApiUrl || !this.config.importSecret) return;
+    const url = `${this.config.localApiUrl}/internal/reservations/sync-state?connectorId=${encodeURIComponent(this.config.connectorId)}`;
+    const data = await this.requestJson(url, { headers: { "X-QYPOS-Connector-Id": this.config.connectorId } }, { secret: this.config.importSecret, includeQuery: false });
+    if (data.last_cursor !== null && data.last_cursor !== undefined && data.last_cursor !== "") this.cursor = String(data.last_cursor);
+  }
+
+  async importLocalReservation(reservation, cursor) {
+    const body = JSON.stringify({ connectorId: this.config.connectorId, cursor: String(cursor), reservation });
+    const url = `${this.config.localApiUrl}/internal/reservations/import`;
+    return this.requestJson(url, {
+      method: "POST",
+      body,
+      headers: { "X-QYPOS-Connector-Id": this.config.connectorId }
+    }, { secret: this.config.importSecret, includeQuery: false });
+  }
+
+  async markAckComplete(pendingAckId, cursor) {
+    const body = JSON.stringify({ connectorId: this.config.connectorId, cursor: String(cursor) });
+    const url = `${this.config.localApiUrl}/internal/reservations/pending-acks/${encodeURIComponent(pendingAckId)}/complete`;
+    return this.requestJson(url, {
+      method: "POST",
+      body,
+      headers: { "X-QYPOS-Connector-Id": this.config.connectorId }
+    }, { secret: this.config.importSecret, includeQuery: false });
+  }
+
+  async ackRemote(externalReservationId, cursor, pendingAckId) {
+    const body = JSON.stringify({ connectorId: this.config.connectorId, cursor: String(cursor) });
+    const url = `${this.config.baseUrl}/api/pos/reservations/${encodeURIComponent(externalReservationId)}/ack`;
+    const result = await this.requestJson(url, {
+      method: "POST",
+      body,
+      headers: { Authorization: `Bearer ${this.config.syncSecret}` }
+    }, { secret: this.config.syncSecret });
+    if (result.acknowledged !== true) throw new Error("reservation ACK was not acknowledged");
+    if (pendingAckId) await this.markAckComplete(pendingAckId, cursor);
+  }
+
+  async retryPendingAcks() {
+    const url = `${this.config.localApiUrl}/internal/reservations/pending-acks?connectorId=${encodeURIComponent(this.config.connectorId)}&limit=100`;
+    const result = await this.requestJson(url, { headers: { "X-QYPOS-Connector-Id": this.config.connectorId } }, { secret: this.config.importSecret, includeQuery: false });
+    for (const item of result.items || []) {
+      try {
+        await this.ackRemote(item.external_reservation_id, item.cursor, item.id);
+      } catch (error) {
+        this.logger.error?.(`reservation pending ACK ${item.id} failed: ${error.message}`);
+      }
+    }
+  }
+
+  async handleEvent(event) {
+    if (event.event !== "reservation.available") return;
+    if (!event.id) throw new Error("reservation.available event has no cursor");
+    let data;
+    try { data = JSON.parse(event.data); } catch { throw new Error("reservation.available event is not valid JSON"); }
+    const reservationId = typeof data.reservationId === "string" ? data.reservationId.trim() : "";
+    if (!reservationId) throw new Error("reservation.available event has no reservationId");
+    const cursor = String(event.id);
+    const detailUrl = `${this.config.baseUrl}/api/pos/reservations/${encodeURIComponent(reservationId)}`;
+    const detail = await this.requestJson(detailUrl, {
+      headers: { Authorization: `Bearer ${this.config.syncSecret}` }
+    }, { secret: this.config.syncSecret });
+    const imported = await this.importLocalReservation(detail, cursor);
+    this.cursor = cursor;
+    await this.ackRemote(reservationId, cursor, imported.pending_ack_id);
+    this.logger.info?.(`reservation ${reservationId} saved at cursor ${cursor}`);
+  }
+
+  async consumeOnce(signal) {
+    const url = `${this.config.baseUrl}/api/pos/reservations/events?cursor=${encodeURIComponent(this.cursor)}`;
+    const response = await this.fetchWithTimeout(url, {
+      headers: {
+        Accept: "text/event-stream",
+        Authorization: `Bearer ${this.config.syncSecret}`,
+        "Last-Event-ID": String(this.cursor),
+        "X-QYPOS-Connector-Id": this.config.connectorId,
+        ...signedHeaders({ secret: this.config.syncSecret, method: "GET", url })
+      }
+    }, signal);
+    if (!response.ok) throw connectorError(`reservation SSE connection failed (${response.status})`, response.status);
+    for await (const event of streamSse(response)) {
+      if (signal?.aborted) return;
+      await this.handleEvent(event);
+    }
+    throw new Error("reservation SSE connection closed");
+  }
+
+  async run(signal = new AbortController().signal) {
+    if (!this.config.baseUrl || !this.config.syncSecret || !this.config.localApiUrl || !this.config.importSecret) {
+      this.logger.warn?.("reservation connector disabled: required environment is missing");
+      await sleep(60 * 60 * 1000, signal).catch(() => {});
+      return;
+    }
+    let delay = this.config.reconnectMinMs;
+    let cursorLoaded = false;
+    while (!signal.aborted) {
+      try {
+        if (!cursorLoaded) {
+          await this.loadCursor();
+          cursorLoaded = true;
+        }
+        await this.retryPendingAcks();
+        await this.consumeOnce(signal);
+        delay = this.config.reconnectMinMs;
+      } catch (error) {
+        if (signal.aborted) break;
+        this.logger.error?.(`reservation connector: ${error.message}`);
+        const waitMs = error.status === 401 ? this.config.reconnectMaxMs : delay;
+        const jittered = Math.max(1, Math.round(waitMs * (0.8 + Math.random() * 0.4)));
+        await sleep(jittered, signal).catch(() => {});
+        delay = Math.min(this.config.reconnectMaxMs, delay < 2000 ? 2000 : delay < 5000 ? 5000 : delay < 10000 ? 10000 : 30000);
+      }
+    }
+  }
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const controller = new AbortController();
   process.once("SIGTERM", () => controller.abort());
   process.once("SIGINT", () => controller.abort());
-  new OnlineOrderConnector(connectorConfig()).run(controller.signal);
+  await Promise.all([
+    new OnlineOrderConnector(connectorConfig()).run(controller.signal),
+    new ReservationConnector(reservationConnectorConfig()).run(controller.signal)
+  ]);
 }

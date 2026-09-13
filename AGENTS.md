@@ -132,17 +132,21 @@ ESLint 配置有意保持精简：仅 `js.configs.recommended`（核心是 `no-u
 | `apps/web/src/app/admin/_components/layout-view.jsx` | 餐桌布局编辑器 |
 | `apps/web/src/app/admin/_components/ops-view.jsx` | 运维面板（健康检查/备份/打印机配置） |
 | `apps/web/src/app/admin/_components/delivery-sales-view.jsx` | Deliveroo 只读营业额同步与时段对账 |
-| `apps/web/src/app/admin/_components/online-orders-view.jsx` | 在线订单收件箱只读页面 |
+| `apps/web/src/app/admin/_components/online-orders-view.jsx` | 网站预约与网络订单统一后台页面 |
 | `apps/web/src/app/admin/_components/online-order-alert-modal.jsx` | 网站在线订单到达提示、提示音与简易后厨单确认按钮 |
+| `apps/web/src/app/admin/_components/reservation-alert-modal.jsx` | 网站预约到达弹窗、提示音、待审核强调与预约详情入口 |
 | `apps/web/src/app/admin/_components/settings-view.jsx` | 系统设置（税务/小票/桌台行为） |
 | `apps/web/src/app/admin/_components/dashboard-view.jsx` | 数据看板 + 审计日志 |
 | `apps/web/src/app/admin/_components/admin-login.jsx` | 后台登录表单 |
 | `apps/web/src/app/admin/_components/admin-gate-modal.jsx` | 管理员提权验证弹窗 |
 | `apps/web/src/app/api-proxy/[...path]/route.js` | BFF 反向代理（含客户端 IP 转发） |
 | `apps/printer-service/src/worker.js` | 打印 worker（含指数退避重连） |
-| `apps/online-order-connector/src/worker.js` | 网站在线订单 SSE Connector（游标恢复、详情拉取、幂等导入、ACK） |
+| `apps/online-order-connector/src/worker.js` | 网站在线订单与预约 SSE Connector（独立游标、详情拉取、幂等导入、ACK 重试） |
 | `apps/api/src/routes/online-orders.js` | 在线订单收件箱管理接口与 Connector 内部导入接口 |
 | `apps/api/src/services/online-order-inbox.js` | 在线订单 payload 校验与事务性幂等保存 |
+| `apps/api/src/routes/reservations.js` | 网站预约后台读取与 Connector 内部同步/ACK 接口 |
+| `apps/api/src/services/reservation-inbox.js` | 预约 payload 校验、事务性 UPSERT、独立游标与 pending ACK 保存 |
+| `db/migrations/033_reservation_inbox.sql` | 网站预约、同步游标与待 ACK 队列表 |
 | `apps/api/src/routes/customer-display.js` | 顾客屏状态、账单、抽奖触发与清屏接口 |
 | `apps/api/src/routes/lottery.js` | 抽奖活动、奖项、开奖记录与兑奖接口 |
 | `apps/api/src/services/customer-display.js` | 顾客账单脱敏白名单与 Redis 状态发布 |

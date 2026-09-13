@@ -198,6 +198,26 @@ QYPOS does not save or automatically fill provider account passwords. Copy a fre
 
 Delivery reconciliation also includes a twice-daily automatic sync switch. When enabled, it runs at 14:00 and 23:00 UK time; when disabled, only manual sync runs.
 
+### Website order and reservation sync
+
+The `online-order-connector` receives both captured Granny Noodles website orders and reservations. The streams keep independent cursors; reservation imports persist a pending ACK in the same local transaction and retry it after restarts when the website ACK is temporarily unavailable. Configure the website and server-only secrets in `.env`:
+
+```env
+ONLINE_ORDER_BASE_URL=https://grannynoodles.co.uk
+ONLINE_ORDER_SYNC_SECRET=replace_with_shared_secret
+ONLINE_ORDER_IMPORT_SECRET=replace_with_local_import_secret
+ONLINE_ORDER_CONNECTOR_ID=qypos-main-till
+
+# Blank values reuse the address and secrets above; the reservation cursor stays independent
+RESERVATION_BASE_URL=
+RESERVATION_SYNC_SECRET=
+RESERVATION_IMPORT_SECRET=
+RESERVATION_CONNECTOR_ID=qypos-main-till
+RESERVATION_CURSOR=0
+```
+
+Keep these secrets in the API and Connector containers and never expose them through `NEXT_PUBLIC_*`. The Admin Website page combines reservations and online orders, while reservation date and time are displayed directly as `Europe/London` wall time.
+
 ### Dojo terminal payments (Pay at Counter)
 
 QYPOS supports Dojo Go terminal payments while keeping manual cash, card, QR, and other payment records. Configure these server-only values in `.env`:

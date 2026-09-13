@@ -123,6 +123,48 @@ export default function register({
     };
   }
 
+  async function buildWebsiteSalesSummary(from, to, currency = "GBP") {
+    const normalizedCurrency = String(currency || "GBP").toUpperCase();
+    const rows = await query(
+      `WITH website_orders AS (
+         SELECT o.id, o.total_minor, o.currency,
+           CASE
+             WHEN (o.raw_payload->>'createdAt') ~ '^\\d{4}-\\d{2}-\\d{2}T'
+               THEN (o.raw_payload->>'createdAt')::timestamptz
+             ELSE o.received_at
+           END AS source_created_at
+         FROM online_order_inbox o
+         WHERE o.payment_status = 'Captured'
+       ), item_totals AS (
+         SELECT inbox_order_id, COALESCE(SUM(quantity), 0)::integer AS items_sold
+         FROM online_order_inbox_items
+         GROUP BY inbox_order_id
+       )
+       SELECT
+         COUNT(*)::integer AS orders,
+         COALESCE(SUM(w.total_minor), 0)::bigint AS gross_sales_minor,
+         COALESCE(SUM(i.items_sold), 0)::integer AS items_sold
+       FROM website_orders w
+       LEFT JOIN item_totals i ON i.inbox_order_id = w.id
+       WHERE ((w.source_created_at AT TIME ZONE 'Europe/London')::date >= $1::date)
+         AND ((w.source_created_at AT TIME ZONE 'Europe/London')::date <= $2::date)
+         AND w.currency = $3`,
+      [from, to, normalizedCurrency]
+    );
+    const row = rows[0] || {};
+    const orders = Number(row.orders || 0);
+    const grossSales = Number(row.gross_sales_minor || 0) / 100;
+    return {
+      from,
+      to,
+      currency: normalizedCurrency,
+      orders,
+      items_sold: Number(row.items_sold || 0),
+      gross_sales: grossSales,
+      average_order: orders ? grossSales / orders : 0
+    };
+  }
+
 app.get("/dashboard/today", async (request, reply) => {
   if (!await requirePermission(request, reply, "view_dashboard")) return;
   const today = localToday();
@@ -189,7 +231,10 @@ app.get("/dashboard/today", async (request, reply) => {
   const printer = await one("SELECT status, COUNT(*)::integer FROM print_jobs GROUP BY status ORDER BY status LIMIT 1");
   const deliverySales = await buildDeliverySalesSummary(today, today);
   const deliverySalesYesterday = await buildDeliverySalesSummary(yesterdayStr, yesterdayStr);
-  return { summary, yesterdaySummary, hotItems, openOrders, printer, deliverySales, deliverySalesYesterday };
+  const reportCurrency = String((await getSettings())?.currency || "GBP").toUpperCase();
+  const websiteSales = await buildWebsiteSalesSummary(today, today, reportCurrency);
+  const websiteSalesYesterday = await buildWebsiteSalesSummary(yesterdayStr, yesterdayStr, reportCurrency);
+  return { summary, yesterdaySummary, hotItems, openOrders, printer, deliverySales, deliverySalesYesterday, websiteSales, websiteSalesYesterday };
 });
 
 async function buildSalesReport(from, to) {
@@ -345,7 +390,9 @@ async function buildSalesReport(from, to) {
     }
   }
   const deliverySales = await buildDeliverySalesSummary(from, to);
-  return { from, to, summary, byDay, hotItems, categoryMix, hotModifiers, notePresets, common_notes: commonNotes, byTime, deliverySales };
+  const reportCurrency = String((await getSettings())?.currency || "GBP").toUpperCase();
+  const websiteSales = await buildWebsiteSalesSummary(from, to, reportCurrency);
+  return { from, to, summary, byDay, hotItems, categoryMix, hotModifiers, notePresets, common_notes: commonNotes, byTime, deliverySales, websiteSales };
 }
 
 function buildDateSeries(from, to, rows) {
@@ -544,10 +591,36 @@ async function buildAccountingExport(from, to) {
      ORDER BY p.method, COALESCE(p.provider, 'manual')`,
     params
   );
+  const websiteOrderRows = await query(
+    `WITH website_orders AS (
+       SELECT o.id, o.external_order_id, o.external_reference, o.payment_status, o.currency, o.total_minor,
+         o.received_at,
+         CASE
+           WHEN (o.raw_payload->>'createdAt') ~ '^\\d{4}-\\d{2}-\\d{2}T'
+             THEN (o.raw_payload->>'createdAt')::timestamptz
+           ELSE o.received_at
+         END AS source_created_at
+       FROM online_order_inbox o
+       WHERE o.payment_status = 'Captured'
+     )
+     SELECT w.external_order_id, w.external_reference, w.payment_status, w.currency, w.total_minor,
+       w.source_created_at, w.received_at,
+       COALESCE(SUM(i.quantity), 0)::integer AS items_sold
+     FROM website_orders w
+     LEFT JOIN online_order_inbox_items i ON i.inbox_order_id = w.id
+     WHERE ((w.source_created_at AT TIME ZONE 'Europe/London')::date >= $1::date)
+       AND ((w.source_created_at AT TIME ZONE 'Europe/London')::date <= $2::date)
+       AND w.currency = $3
+     GROUP BY w.id, w.external_order_id, w.external_reference, w.payment_status, w.currency,
+       w.total_minor, w.source_created_at, w.received_at
+     ORDER BY w.source_created_at, w.external_reference`,
+    [...params, String(settings.currency || "GBP").toUpperCase()]
+  );
   return {
     report,
     orderRows,
     paymentRows,
+    websiteOrderRows,
     settings,
     timeZone: process.env.TZ || "Europe/London"
   };
