@@ -484,13 +484,13 @@ export function emit(event, data) {
       app.log.warn({ err: error, event }, "WebSocket broadcast failed");
     }
   }
-  if (event === "online_order.received") {
+  if (event === "online_order.received" || event === "reservation.received") {
     app.log.info({
       event,
       socketCount: sockets.size,
       openSocketCount,
       sentSocketCount
-    }, "Broadcasted online_order.received");
+    }, `Broadcasted ${event}`);
   }
 }
 

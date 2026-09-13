@@ -52,7 +52,7 @@ export default function ReservationAlertModal({ reservation, locale, onView, onD
 
   if (!reservation) return null;
   const requested = reservation.status === "requested";
-  const loading = !reservation.test && !reservation.customer_name;
+  const loading = !reservation.test && !reservation.customer_phone && !reservation.customer_email;
   return (
     <div className="online-order-alert-backdrop" role="presentation" aria-live="assertive">
       <section className={`online-order-alert-modal reservation-alert-modal ${requested ? "is-requested" : ""}`} role="alertdialog" aria-modal="true" aria-labelledby="reservation-alert-title" aria-describedby="reservation-alert-description">

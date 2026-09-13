@@ -135,6 +135,7 @@ ESLint 配置有意保持精简：仅 `js.configs.recommended`（核心是 `no-u
 | `apps/web/src/app/admin/_components/online-orders-view.jsx` | 网站预约与网络订单统一后台页面 |
 | `apps/web/src/app/admin/_components/online-order-alert-modal.jsx` | 网站在线订单到达提示、提示音与简易后厨单确认按钮 |
 | `apps/web/src/app/admin/_components/reservation-alert-modal.jsx` | 网站预约到达弹窗、提示音、待审核强调与预约详情入口 |
+| `apps/web/src/app/admin/_components/reservation-alert-state.js` | 预约提醒断线补偿、去重与浏览器本地已处理状态 |
 | `apps/web/src/app/admin/_components/settings-view.jsx` | 系统设置（税务/小票/桌台行为） |
 | `apps/web/src/app/admin/_components/dashboard-view.jsx` | 数据看板 + 审计日志 |
 | `apps/web/src/app/admin/_components/admin-login.jsx` | 后台登录表单 |

@@ -100,6 +100,7 @@ export default function register({ app, pool, redis, requirePermission, emit }) 
     const status = String(request.query?.status || "").trim();
     const from = String(request.query?.from || "").trim();
     const to = String(request.query?.to || "").trim();
+    const sort = String(request.query?.sort || "appointment").trim();
     if (status && !["confirmed", "requested", "declined", "cancelled", "completed", "no_show"].includes(status)) {
       reply.code(400);
       return { error: "Unsupported reservation status" };
@@ -108,19 +109,27 @@ export default function register({ app, pool, redis, requirePermission, emit }) 
       reply.code(400);
       return { error: "Reservation date filters must use YYYY-MM-DD" };
     }
+    if (!["appointment", "recent"].includes(sort)) {
+      reply.code(400);
+      return { error: "Unsupported reservation sort" };
+    }
     const filters = [];
     const values = [];
     if (status) { values.push(status); filters.push(`status = $${values.length}`); }
     if (from) { values.push(from); filters.push(`reservation_date >= $${values.length}::date`); }
     if (to) { values.push(to); filters.push(`reservation_date <= $${values.length}::date`); }
     const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
+    const orderBy = sort === "recent"
+      ? "last_synced_at DESC, id DESC"
+      : "reservation_date ASC, reservation_time ASC, website_reference ASC";
     const listValues = [...values, limit, offset];
     const [rows, count] = await Promise.all([
       pool.query(
-        `SELECT id, external_reservation_id, website_reference, status, reservation_date, reservation_time, party_size,
+        `SELECT id, external_reservation_id, website_reference, status, reservation_date::text AS reservation_date,
+                to_char(reservation_time, 'HH24:MI') AS reservation_time, party_size,
                 customer_name,
                 website_created_at, website_updated_at, source, last_synced_at
-         FROM reservation_inbox ${where} ORDER BY reservation_date ASC, reservation_time ASC, website_reference ASC LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+         FROM reservation_inbox ${where} ORDER BY ${orderBy} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
         listValues
       ),
       pool.query(`SELECT COUNT(*)::integer AS total FROM reservation_inbox ${where}`, values)
@@ -131,7 +140,8 @@ export default function register({ app, pool, redis, requirePermission, emit }) 
   app.get("/ops/reservations/:id", async (request, reply) => {
     if (!await requirePermission(request, reply, "manage_ops")) return;
     const result = await pool.query(
-      `SELECT id, external_reservation_id, website_reference, status, reservation_date, reservation_time, party_size,
+      `SELECT id, external_reservation_id, website_reference, status, reservation_date::text AS reservation_date,
+              to_char(reservation_time, 'HH24:MI') AS reservation_time, party_size,
               customer_name, customer_phone, customer_email, customer_note, customer_locale,
               website_created_at, website_updated_at, source, last_synced_at
        FROM reservation_inbox WHERE id = $1`,

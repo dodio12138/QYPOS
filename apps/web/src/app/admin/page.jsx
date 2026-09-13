@@ -67,6 +67,11 @@ import DeliverySalesView from "./_components/delivery-sales-view";
 import OnlineOrdersView from "./_components/online-orders-view";
 import OnlineOrderAlertModal from "./_components/online-order-alert-modal";
 import ReservationAlertModal from "./_components/reservation-alert-modal";
+import {
+  mergeUnacknowledgedReservationAlerts,
+  readAcknowledgedReservationAlerts,
+  rememberAcknowledgedReservationAlert
+} from "./_components/reservation-alert-state";
 import LotteryView from "./_components/lottery-view";
 
 const tabs = [
@@ -382,6 +387,9 @@ export default function AdminPage() {
 
   const locale = settings?.locale || "zh-CN";
   const currency = settings?.currency || "CNY";
+  const canManageReservations = hasAnyPermission(user, ["manage_ops"]);
+  const activeReservationAlert = reservationAlerts[0] || null;
+  const activeReservationAlertId = activeReservationAlert?.test ? null : activeReservationAlert?.id;
   useEffect(() => {
     if (typeof document === "undefined") return;
     // Remove pre-hydration style injected by the beforeInteractive script
@@ -501,18 +509,16 @@ export default function AdminPage() {
 
   function enqueueReservationAlert(summary) {
     if (!summary?.id) return;
+    if (!summary.test && readAcknowledgedReservationAlerts(window.localStorage).has(String(summary.id))) return;
     const alertKey = String(summary.id);
     setReservationAlerts((current) => current.some((item) => item.alertKey === alertKey)
       ? current
       : [...current, { ...summary, alertKey }]);
-    if (!summary.test) {
-      api(`/ops/reservations/${encodeURIComponent(summary.id)}`)
-        .then((detail) => setReservationAlerts((current) => current.map((item) => item.alertKey === alertKey ? { ...item, ...detail, alertKey } : item)))
-        .catch(() => {});
-    }
   }
 
   function closeReservationAlert(message) {
+    const currentAlert = reservationAlerts[0];
+    if (currentAlert && !currentAlert.test) rememberAcknowledgedReservationAlert(window.localStorage, String(currentAlert.id));
     setReservationAlerts((current) => current.slice(1));
     if (message) showNotice(message);
   }
@@ -677,6 +683,43 @@ export default function AdminPage() {
       socket?.close();
     };
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!canManageReservations) return undefined;
+    let cancelled = false;
+    const catchUpReservations = async () => {
+      try {
+        const result = await api("/ops/reservations?limit=20&sort=recent");
+        if (cancelled) return;
+        const acknowledged = readAcknowledgedReservationAlerts(window.localStorage);
+        setReservationAlerts((current) => mergeUnacknowledgedReservationAlerts(current, result.items, acknowledged));
+      } catch (error) {
+        console.warn("[QYPOS] Reservation alert catch-up failed", error.message);
+      }
+    };
+    catchUpReservations();
+    const timer = window.setInterval(catchUpReservations, 15000);
+    window.addEventListener("focus", catchUpReservations);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", catchUpReservations);
+    };
+  }, [canManageReservations, user?.id]);
+
+  useEffect(() => {
+    if (!activeReservationAlertId) return undefined;
+    let cancelled = false;
+    api(`/ops/reservations/${encodeURIComponent(activeReservationAlertId)}`)
+      .then((detail) => {
+        if (cancelled) return;
+        setReservationAlerts((current) => current.map((item) => item.id === activeReservationAlertId
+          ? { ...item, ...detail, alertKey: String(item.id) }
+          : item));
+      })
+      .catch((error) => console.warn("[QYPOS] Reservation alert detail failed", error.message));
+    return () => { cancelled = true; };
+  }, [activeReservationAlertId]);
 
   const allowedTabs = user ? tabs.filter(([id, , , permissions]) => adminGatedTabs.has(id) || hasAnyPermission(user, permissions)) : [];
   useEffect(() => {

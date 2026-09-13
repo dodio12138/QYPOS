@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- fix: Add reservation-alert catch-up and browser-local acknowledgement state so reopening, refocusing, or polling Admin surfaces unhandled new reservations even when their transient WebSocket event was missed
+
 - feat: Add realtime Admin popup, sound, and vibration alerts for website reservations, highlighting review-required bookings with date, time, party size, and guest contacts; alerts can open the reservation detail directly and be tested from Ops
 
 - feat: Integrate the Granny Noodles reservation SSE with transactionally persisted reservation snapshots, an independent cursor, and restart-safe pending ACK retries; combine reservations and online orders on the Admin Website page with date, status, and review-queue filters
