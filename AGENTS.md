@@ -148,6 +148,8 @@ ESLint 配置有意保持精简：仅 `js.configs.recommended`（核心是 `no-u
 | `apps/api/src/routes/reservations.js` | 网站预约后台读取与 Connector 内部同步/ACK 接口 |
 | `apps/api/src/services/reservation-inbox.js` | 预约 payload 校验、事务性 UPSERT、独立游标与 pending ACK 保存 |
 | `db/migrations/033_reservation_inbox.sql` | 网站预约、同步游标与待 ACK 队列表 |
+| `db/migrations/034_online_order_fulfilment_status.sql` | 网络订单履约状态字段、约束与索引 |
+| `db/migrations/035_complete_historical_online_orders.sql` | 履约功能上线时将既有历史网络订单本地回填为已完成 |
 | `apps/api/src/routes/customer-display.js` | 顾客屏状态、账单、抽奖触发与清屏接口 |
 | `apps/api/src/routes/lottery.js` | 抽奖活动、奖项、开奖记录与兑奖接口 |
 | `apps/api/src/services/customer-display.js` | 顾客账单脱敏白名单与 Redis 状态发布 |

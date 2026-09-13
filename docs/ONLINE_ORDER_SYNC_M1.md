@@ -285,9 +285,18 @@ curl -I http://127.0.0.1:4000/health
 
 - `db/migrations/021_online_order_inbox.sql`、`db/init.sql` 和 API 启动兼容迁移创建收件箱、订单行快照和 Connector 游标表。
 - `apps/api/src/services/online-order-inbox.js` 对 `Captured` 订单做结构校验，并在同一事务内按 `external_order_id` UPSERT、替换订单行、保存原始 JSON 和游标。
-- `apps/api/src/routes/online-orders.js` 提供 `manage_ops` 只读管理接口，以及带时间戳 HMAC、防重放的内部导入/游标接口。
+- `apps/api/src/routes/online-orders.js` 在 M1 提供 `manage_ops` 只读管理接口，以及带时间戳 HMAC、防重放的内部导入/游标接口；后续履约扩展在同一模块增加服务端状态回写。
 - `apps/online-order-connector/` 是独立 Docker worker：SSE 长连接、`Last-Event-ID`/cursor、断线指数退避、详情拉取、本地导入和 ACK。
-- 后台新增“在线收件箱”只读页面，显示顾客字段、订单行快照和原始 JSON；不会创建正式订单或付款记录，确认弹窗后可创建独立简易后厨打印任务。
+
+## 后续履约状态同步（已实现）
+
+在 M1 收件箱基础上，POS 后台已接入网站的履约状态协议：
+
+- 履约状态单向推进：`new -> preparing -> ready -> collected`；`collected` 和网站侧的 `cancelled` 是终态。
+- POS 后台始终显示 `Confirm / Ready / Collected`，只启用当前可执行的下一步并标记已完成步骤。浏览器只请求本地 QYPOS API；共享密钥不会进入前端。
+- QYPOS API 使用 `ONLINE_ORDER_SYNC_SECRET` 对 `PATCH /api/pos/orders/{websiteOrderId}/status` 的精确 JSON 正文做 Bearer/HMAC 认证，远端失败时不会推进本地状态。
+- Connector 同时消费 `order.available` 和 `order.updated`。更新事件会重新拉取详情并事务性覆盖本地快照，但不会重复发送首次接单 ACK。
+- 后台“在线收件箱”显示顾客字段、订单行快照、原始 JSON 和履约操作；仍不会创建正式订单或付款记录，确认弹窗后可创建独立简易后厨打印任务。
 - Connector 未配置 `ONLINE_ORDER_BASE_URL` 或密钥时保持禁用，不会发起轮询；配置后远端 URL 默认强制 HTTPS，开发测试可显式设置 `ONLINE_ORDER_ALLOW_INSECURE=true`。
 - Connector 默认只在 `Europe/London` 的 `11:00`（含）至 `22:05`（不含）营业时段建立 SSE 连接；非营业时间不轮询、不重连，营业时间结束时会主动中断当前连接。可通过 `ONLINE_ORDER_OPEN_TIME`、`ONLINE_ORDER_CLOSE_TIME`、`ONLINE_ORDER_TIME_ZONE` 配置。
 

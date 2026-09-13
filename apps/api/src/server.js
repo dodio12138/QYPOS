@@ -199,6 +199,7 @@ export async function ensureSchema() {
     external_reference TEXT NOT NULL,
     payment_intent_id TEXT,
     payment_status TEXT NOT NULL,
+    fulfilment_status TEXT NOT NULL DEFAULT 'new',
     currency TEXT NOT NULL,
     total_minor INTEGER NOT NULL,
     customer_payload JSONB NOT NULL DEFAULT '{}',
@@ -208,8 +209,10 @@ export async function ensureSchema() {
     received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`);
+  await pool.query("ALTER TABLE online_order_inbox ADD COLUMN IF NOT EXISTS fulfilment_status TEXT NOT NULL DEFAULT 'new'");
   await pool.query("CREATE INDEX IF NOT EXISTS online_order_inbox_received_idx ON online_order_inbox(received_at DESC)");
   await pool.query("CREATE INDEX IF NOT EXISTS online_order_inbox_status_idx ON online_order_inbox(status, updated_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS online_order_inbox_fulfilment_idx ON online_order_inbox(fulfilment_status, updated_at DESC)");
   await pool.query(`CREATE TABLE IF NOT EXISTS online_order_inbox_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     inbox_order_id UUID NOT NULL REFERENCES online_order_inbox(id) ON DELETE CASCADE,
@@ -484,7 +487,7 @@ export function emit(event, data) {
       app.log.warn({ err: error, event }, "WebSocket broadcast failed");
     }
   }
-  if (event === "online_order.received" || event === "reservation.received") {
+  if (event === "online_order.received" || event === "online_order.updated" || event === "reservation.received") {
     app.log.info({
       event,
       socketCount: sockets.size,

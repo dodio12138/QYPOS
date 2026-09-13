@@ -241,12 +241,13 @@ export class OnlineOrderConnector {
   }
 
   async handleEvent(event) {
-    if (event.event !== "order.available") return;
-    if (!event.id) throw new Error("order.available event has no cursor");
+    if (event.event !== "order.available" && event.event !== "order.updated") return;
+    if (!event.id) throw new Error(`${event.event} event has no cursor`);
     let data;
-    try { data = JSON.parse(event.data); } catch { throw new Error("order.available event is not valid JSON"); }
-    const orderId = typeof data.orderId === "string" ? data.orderId.trim() : "";
-    if (!orderId) throw new Error("order.available event has no orderId");
+    try { data = JSON.parse(event.data); } catch { throw new Error(`${event.event} event is not valid JSON`); }
+    const eventOrderId = data.orderId ?? data.websiteOrderId ?? data.externalOrderId;
+    const orderId = typeof eventOrderId === "string" ? eventOrderId.trim() : "";
+    if (!orderId) throw new Error(`${event.event} event has no orderId`);
     const cursor = String(event.id);
     const detailUrl = `${this.config.baseUrl}/api/pos/orders/${encodeURIComponent(orderId)}`;
     const detail = await this.requestJson(detailUrl, {
@@ -254,13 +255,15 @@ export class OnlineOrderConnector {
     }, { secret: this.config.syncSecret });
     if (detail.paymentStatus !== "Captured") throw new Error("online order is not Captured");
     await this.importLocalOrder(detail, cursor);
-    const ackBody = JSON.stringify({ connectorId: this.config.connectorId, cursor });
-    const ackUrl = `${this.config.baseUrl}/api/pos/orders/${encodeURIComponent(orderId)}/ack`;
-    await this.requestJson(ackUrl, {
-      method: "POST",
-      body: ackBody,
-      headers: { Authorization: `Bearer ${this.config.syncSecret}` }
-    }, { secret: this.config.syncSecret });
+    if (event.event === "order.available") {
+      const ackBody = JSON.stringify({ connectorId: this.config.connectorId, cursor });
+      const ackUrl = `${this.config.baseUrl}/api/pos/orders/${encodeURIComponent(orderId)}/ack`;
+      await this.requestJson(ackUrl, {
+        method: "POST",
+        body: ackBody,
+        headers: { Authorization: `Bearer ${this.config.syncSecret}` }
+      }, { secret: this.config.syncSecret });
+    }
     this.cursor = cursor;
     this.logger.info?.(`online order ${orderId} saved at cursor ${cursor}`);
   }

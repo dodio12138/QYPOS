@@ -665,6 +665,11 @@ export default function AdminPage() {
           if (hasAnyPermission(user, ["print_receipt"])) enqueueOnlineOrderAlert(msg.data);
           return;
         }
+        if (type === "online_order.updated") {
+          console.info("[QYPOS] Admin received online_order.updated", msg.data?.id || "unknown");
+          window.dispatchEvent(new Event("qypos:online-order-received"));
+          return;
+        }
         if (type === "reservation.received") {
           console.info("[QYPOS] Admin received reservation.received", msg.data?.id || "unknown");
           window.dispatchEvent(new Event("qypos:reservation-received"));

@@ -94,6 +94,40 @@ function testAlertReservation() {
 }
 
 export default function register({ app, pool, redis, requirePermission, emit }) {
+  app.get("/reservations/alerts", async (request, reply) => {
+    if (!await requirePermission(request, reply, "manage_orders")) return;
+    const { limit } = limitOffset(request);
+    const result = await pool.query(
+      `SELECT id, external_reservation_id, website_reference, status, reservation_date::text AS reservation_date,
+              to_char(reservation_time, 'HH24:MI') AS reservation_time, party_size,
+              customer_name, website_created_at, website_updated_at, source, last_synced_at
+       FROM reservation_inbox
+       WHERE status IN ('confirmed', 'requested')
+         AND last_synced_at >= now() - interval '24 hours'
+       ORDER BY last_synced_at DESC, id DESC
+       LIMIT $1`,
+      [limit]
+    );
+    return { items: result.rows.map(publicReservation), limit };
+  });
+
+  app.get("/reservations/:id", async (request, reply) => {
+    if (!await requirePermission(request, reply, "manage_orders")) return;
+    const result = await pool.query(
+      `SELECT id, external_reservation_id, website_reference, status, reservation_date::text AS reservation_date,
+              to_char(reservation_time, 'HH24:MI') AS reservation_time, party_size,
+              customer_name, customer_phone, customer_email, customer_note, customer_locale,
+              website_created_at, website_updated_at, source, last_synced_at
+       FROM reservation_inbox WHERE id = $1`,
+      [request.params.id]
+    );
+    if (!result.rows[0]) {
+      reply.code(404);
+      return { error: "Reservation not found" };
+    }
+    return publicReservation(result.rows[0], { detail: true });
+  });
+
   app.get("/ops/reservations", async (request, reply) => {
     if (!await requirePermission(request, reply, "manage_ops")) return;
     const { limit, offset } = limitOffset(request);
@@ -192,6 +226,8 @@ export default function register({ app, pool, redis, requirePermission, emit }) 
           status: result.inbox.status,
           reservation_date: result.inbox.reservation_date,
           reservation_time: result.inbox.reservation_time,
+          party_size: Number(result.inbox.party_size),
+          customer_name: result.inbox.customer_name,
           inserted: Boolean(result.inbox.inserted),
           test: false
         });

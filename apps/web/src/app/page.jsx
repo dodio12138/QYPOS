@@ -45,6 +45,13 @@ import MenuPicker from "./_components/menu-picker";
 import OrderPanel from "./_components/order-panel";
 import CustomerDisplayControl from "./_components/customer-display-control";
 import OnlineOrderAlertModal from "./admin/_components/online-order-alert-modal";
+import ReservationAlertModal from "./admin/_components/reservation-alert-modal";
+import {
+  POS_RESERVATION_ALERT_ACKNOWLEDGED_KEY,
+  mergeUnacknowledgedReservationAlerts,
+  readAcknowledgedReservationAlerts,
+  rememberAcknowledgedReservationAlert
+} from "./admin/_components/reservation-alert-state";
 
 const statusText = {
   "zh-CN": {
@@ -136,6 +143,7 @@ export default function PosPage() {
   const [notice, setNotice] = useState("");
   const [onlineOrderAlerts, setOnlineOrderAlerts] = useState([]);
   const [onlineOrderPrintBusy, setOnlineOrderPrintBusy] = useState(false);
+  const [reservationAlerts, setReservationAlerts] = useState([]);
   const [online, setOnline] = useState(true);
   const [apiOnline, setApiOnline] = useState(true);
   const [wsStatus, setWsStatus] = useState("connecting");
@@ -162,6 +170,8 @@ export default function PosPage() {
   const locale = settings?.locale || "zh-CN";
   const currency = settings?.currency || "CNY";
   const copy = UI_COPY[locale] || UI_COPY["zh-CN"];
+  const canViewReservationAlerts = Boolean(user?.permissions?.includes("manage_orders"));
+  const activeReservationAlertId = reservationAlerts[0]?.test ? null : reservationAlerts[0]?.id;
 
   useEffect(() => {
     userRef.current = user;
@@ -254,6 +264,24 @@ export default function PosPage() {
     if (message) setNotice(message);
   }
 
+  function enqueueReservationAlert(summary) {
+    if (!summary?.id) return;
+    if (!summary.test && readAcknowledgedReservationAlerts(window.localStorage, POS_RESERVATION_ALERT_ACKNOWLEDGED_KEY).has(String(summary.id))) return;
+    const alertKey = String(summary.id);
+    setReservationAlerts((current) => current.some((item) => item.alertKey === alertKey)
+      ? current
+      : [...current, { ...summary, alertKey }]);
+  }
+
+  function closeReservationAlert(message) {
+    const currentAlert = reservationAlerts[0];
+    if (currentAlert && !currentAlert.test) {
+      rememberAcknowledgedReservationAlert(window.localStorage, String(currentAlert.id), POS_RESERVATION_ALERT_ACKNOWLEDGED_KEY);
+    }
+    setReservationAlerts((current) => current.slice(1));
+    if (message) setNotice(message);
+  }
+
   async function acceptOnlineOrderAlert() {
     const order = onlineOrderAlerts[0];
     if (!order) return;
@@ -317,6 +345,11 @@ export default function PosPage() {
           if (userRef.current?.permissions?.includes("print_receipt")) enqueueOnlineOrderAlert(msg.data);
           return;
         }
+        if (msg.event === "reservation.received") {
+          console.info("[QYPOS] POS received reservation.received", msg.data?.id || "unknown");
+          if (msg.data?.inserted !== false && userRef.current?.permissions?.includes("manage_orders")) enqueueReservationAlert(msg.data);
+          return;
+        }
         if ((msg.event ?? "").startsWith("kitchen.")) return;
       } catch {
         // ignore parse errors
@@ -330,6 +363,43 @@ export default function PosPage() {
       socket?.close();
     };
   }, []);
+
+  useEffect(() => {
+    if (!canViewReservationAlerts) return undefined;
+    let cancelled = false;
+    const catchUpReservations = async () => {
+      try {
+        const result = await api("/reservations/alerts?limit=20");
+        if (cancelled) return;
+        const acknowledged = readAcknowledgedReservationAlerts(window.localStorage, POS_RESERVATION_ALERT_ACKNOWLEDGED_KEY);
+        setReservationAlerts((current) => mergeUnacknowledgedReservationAlerts(current, result.items, acknowledged));
+      } catch (error) {
+        console.warn("[QYPOS] POS reservation alert catch-up failed", error.message);
+      }
+    };
+    catchUpReservations();
+    const timer = window.setInterval(catchUpReservations, 15000);
+    window.addEventListener("focus", catchUpReservations);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", catchUpReservations);
+    };
+  }, [canViewReservationAlerts, user?.id]);
+
+  useEffect(() => {
+    if (!activeReservationAlertId) return undefined;
+    let cancelled = false;
+    api(`/reservations/${encodeURIComponent(activeReservationAlertId)}`)
+      .then((detail) => {
+        if (cancelled) return;
+        setReservationAlerts((current) => current.map((item) => item.id === activeReservationAlertId
+          ? { ...item, ...detail, alertKey: String(item.id) }
+          : item));
+      })
+      .catch((error) => console.warn("[QYPOS] POS reservation alert detail failed", error.message));
+    return () => { cancelled = true; };
+  }, [activeReservationAlertId]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -426,6 +496,7 @@ export default function PosPage() {
     window.localStorage.removeItem("qypos_token");
     setUser(null);
     setSelectedOrder(null);
+    setReservationAlerts([]);
   }
 
   async function openTable(table) {
@@ -848,7 +919,7 @@ export default function PosPage() {
         </div>
         <div className="top-actions">
           <span className="user-chip" title={user.name}><UserRound size={16} /><span className="user-chip-label">{user.name}</span></span>
-          <span className={`realtime-status ${wsStatus}`} title={text(locale, "网站订单实时连接状态", "Website order realtime connection status")}>
+          <span className={`realtime-status ${wsStatus}`} title={text(locale, "网站订单与预约实时连接状态", "Website order and reservation realtime connection status")}>
             <span className="realtime-status-label">{text(locale, "实时", "Live")}: {wsStatus === "connected" ? text(locale, "已连接", "Connected") : wsStatus === "connecting" ? text(locale, "连接中", "Connecting") : wsStatus === "error" ? text(locale, "异常", "Error") : text(locale, "已断开", "Disconnected")}</span>
           </span>
           <a className="link-button" href="/admin" title={copy.adminLink} aria-label={copy.adminLink}>
@@ -890,6 +961,13 @@ export default function PosPage() {
         busy={onlineOrderPrintBusy}
         onDismiss={() => closeOnlineOrderAlert(text(locale, "已关闭在线订单提示", "Online-order alert dismissed"))}
         onAccept={acceptOnlineOrderAlert}
+      />
+      <ReservationAlertModal
+        reservation={onlineOrderAlerts[0] ? null : reservationAlerts[0]}
+        locale={locale}
+        actionLabel={text(locale, "已查看", "Acknowledge")}
+        onDismiss={() => closeReservationAlert(text(locale, "已将预约提示留待稍后处理", "Reservation left for later"))}
+        onView={() => closeReservationAlert(text(locale, "已查看预约提醒", "Reservation alert acknowledged"))}
       />
 
       <CustomerDisplayControl order={selectedOrder} locale={locale} user={user} onNotify={setNotice} />

@@ -7,6 +7,7 @@ const payload = {
   reference: "GN-260822-AB12CD34",
   paymentStatus: "Captured",
   paymentIntentId: "pi_live_1",
+  fulfilmentStatus: "new",
   currency: "gbp",
   totalMinor: 1480,
   customer: { name: "Customer", phone: "+447000000000", email: "customer@example.com", note: "No onions" },
@@ -27,8 +28,10 @@ test("validates captured orders and preserves the raw payload", () => {
   const result = validateOnlineOrderPayload(payload);
   assert.equal(result.currency, "GBP");
   assert.equal(result.externalOrderId, payload.externalOrderId);
+  assert.equal(result.fulfilmentStatus, "new");
   assert.deepEqual(result.rawPayload, payload);
   assert.throws(() => validateOnlineOrderPayload({ ...payload, paymentStatus: "Authorized" }), /Captured/);
+  assert.throws(() => validateOnlineOrderPayload({ ...payload, fulfilmentStatus: "dispatched" }), /fulfilmentStatus/);
 });
 
 test("saves the inbox order and its item snapshot in one transaction", async () => {
@@ -47,6 +50,7 @@ test("saves the inbox order and its item snapshot in one transaction", async () 
   assert.equal(result.itemCount, 1);
   assert.equal(statements.filter((item) => item.sql.includes("INSERT INTO online_order_inbox_items")).length, 1);
   assert.match(statements.find((item) => item.sql.includes("INSERT INTO online_order_inbox"))?.sql, /ON CONFLICT \(external_order_id\)/);
+  assert.match(statements.find((item) => item.sql.includes("INSERT INTO online_order_inbox"))?.sql, /fulfilment_status = EXCLUDED\.fulfilment_status/);
   assert.ok(statements.some((item) => item.sql.includes("online_order_sync_state")));
   assert.ok(statements.some((item) => item.sql === "COMMIT"));
   assert.ok(!statements.some((item) => /INSERT INTO (orders|order_items|payments|print_jobs)/.test(item.sql)));

@@ -16,7 +16,7 @@ function statusLabel(status, locale) {
   return label ? t(locale, label[0], label[1]) : status || "—";
 }
 
-export default function ReservationAlertModal({ reservation, locale, onView, onDismiss }) {
+export default function ReservationAlertModal({ reservation, locale, onView, onDismiss, actionLabel }) {
   const alertActive = Boolean(reservation);
   const alertKey = reservation?.alertKey;
   const reservationId = reservation?.id;
@@ -91,7 +91,7 @@ export default function ReservationAlertModal({ reservation, locale, onView, onD
         {requested && <div className="online-order-alert-notice reservation-review-notice"><UsersRound size={18} />{t(locale, "该预约处于待审核状态。网站尚未提供确认或拒绝回写，请先人工核对并联系顾客。", "This reservation requires review. The website does not yet support approve or decline writeback, so verify it and contact the guest manually.")}</div>}
         <div className="online-order-alert-actions">
           <button type="button" className="online-order-alert-later" onClick={onDismiss}>{t(locale, "稍后处理", "Handle later")}</button>
-          <button type="button" className="online-order-alert-accept reservation-alert-view" onClick={onView}><Eye size={21} />{t(locale, "查看预约", "View reservation")}</button>
+          <button type="button" className="online-order-alert-accept reservation-alert-view" onClick={onView}><Eye size={21} />{actionLabel || t(locale, "查看预约", "View reservation")}</button>
         </div>
       </section>
     </div>

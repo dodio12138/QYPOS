@@ -270,6 +270,8 @@ CREATE TABLE online_order_inbox (
   external_reference TEXT NOT NULL,
   payment_intent_id TEXT,
   payment_status TEXT NOT NULL,
+  fulfilment_status TEXT NOT NULL DEFAULT 'new'
+    CHECK (fulfilment_status IN ('new', 'preparing', 'ready', 'collected', 'cancelled')),
   currency TEXT NOT NULL,
   total_minor INTEGER NOT NULL,
   customer_payload JSONB NOT NULL DEFAULT '{}',
@@ -282,6 +284,7 @@ CREATE TABLE online_order_inbox (
 
 CREATE INDEX online_order_inbox_received_idx ON online_order_inbox(received_at DESC);
 CREATE INDEX online_order_inbox_status_idx ON online_order_inbox(status, updated_at DESC);
+CREATE INDEX online_order_inbox_fulfilment_idx ON online_order_inbox(fulfilment_status, updated_at DESC);
 
 CREATE TABLE online_order_inbox_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

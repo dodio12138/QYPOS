@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import { saveOnlineOrderInbox } from "../services/online-order-inbox.js";
 
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
+const REMOTE_REQUEST_TIMEOUT_MS = 20000;
+const NEXT_FULFILMENT_STATUS = Object.freeze({ new: "preparing", preparing: "ready", ready: "collected" });
 
 function safeEqual(left, right) {
   const a = Buffer.from(String(left || ""));
@@ -11,6 +13,74 @@ function safeEqual(left, right) {
 
 function signatureFor(secret, timestamp, method, path, body) {
   return `sha256=${crypto.createHmac("sha256", secret).update(`${timestamp}.${method} ${path}.${body}`).digest("hex")}`;
+}
+
+function connectorIdFromEnv() {
+  const connectorId = process.env.ONLINE_ORDER_CONNECTOR_ID || "restaurant-pos-1";
+  return /^[A-Za-z0-9._-]{1,100}$/.test(connectorId) ? connectorId : "";
+}
+
+function remoteBaseUrlFromEnv() {
+  const value = String(process.env.ONLINE_ORDER_BASE_URL || "").replace(/\/$/, "");
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && !(process.env.ONLINE_ORDER_ALLOW_INSECURE === "true" && url.protocol === "http:")) return "";
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return "";
+  }
+}
+
+export function nextFulfilmentStatus(status) {
+  return NEXT_FULFILMENT_STATUS[status] || null;
+}
+
+export async function updateRemoteFulfilmentStatus({
+  baseUrl,
+  secret,
+  connectorId,
+  externalOrderId,
+  fulfilmentStatus,
+  fetchImpl = globalThis.fetch,
+  timestamp = Math.floor(Date.now() / 1000)
+}) {
+  if (!baseUrl || !secret || !connectorId) {
+    throw Object.assign(new Error("Website order synchronization is not configured"), { statusCode: 503 });
+  }
+  const path = `/api/pos/orders/${encodeURIComponent(externalOrderId)}/status`;
+  const body = JSON.stringify({ connectorId, fulfilmentStatus });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REMOTE_REQUEST_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetchImpl(`${baseUrl}${path}`, {
+      method: "PATCH",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${secret}`,
+        "Content-Type": "application/json",
+        "X-QYPOS-Connector-Id": connectorId,
+        "X-QYPOS-Sync-Timestamp": String(timestamp),
+        "X-QYPOS-Sync-Signature": signatureFor(secret, timestamp, "PATCH", path, body)
+      },
+      body,
+      signal: controller.signal
+    });
+  } catch (error) {
+    const message = error?.name === "AbortError" ? "Website order update timed out" : "Website order update failed";
+    throw Object.assign(new Error(message), { statusCode: 502 });
+  } finally {
+    clearTimeout(timeout);
+  }
+  const responseText = await response.text();
+  let result = null;
+  try { result = responseText ? JSON.parse(responseText) : null; } catch { /* use status-based error below */ }
+  if (!response.ok) {
+    const statusCode = [400, 401, 403, 404, 409, 422].includes(response.status) ? response.status : 502;
+    throw Object.assign(new Error(result?.error || result?.message || `Website order update failed (${response.status})`), { statusCode });
+  }
+  return result;
 }
 
 async function verifyConnectorRequest({ request, redis, secret, body }) {
@@ -41,6 +111,7 @@ function publicInboxOrder(row) {
     external_reference: row.external_reference,
     payment_intent_id: row.payment_intent_id,
     payment_status: row.payment_status,
+    fulfilment_status: row.fulfilment_status || "new",
     currency: row.currency,
     total_minor: Number(row.total_minor),
     customer: row.customer_payload || {},
@@ -77,6 +148,7 @@ function eventOrderSummary(result) {
     external_order_id: result.inbox.external_order_id,
     external_reference: result.inbox.external_reference,
     payment_status: result.inbox.payment_status,
+    fulfilment_status: result.inbox.fulfilment_status || "new",
     currency: result.inbox.currency,
     total_minor: Number(result.inbox.total_minor),
     received_at: result.inbox.received_at,
@@ -156,7 +228,7 @@ export default function register({ app, pool, redis, requirePermission, query, e
     const [rows, count] = await Promise.all([
       query(
         `SELECT id, external_order_id, external_reference, payment_intent_id, payment_status, currency, total_minor,
-                customer_payload, status, last_error, received_at, updated_at
+                customer_payload, fulfilment_status, status, last_error, received_at, updated_at
          FROM online_order_inbox ORDER BY received_at DESC LIMIT $1 OFFSET $2`,
         [limit, offset]
       ),
@@ -173,6 +245,60 @@ export default function register({ app, pool, redis, requirePermission, query, e
       return { error: "Online order not found" };
     }
     return order;
+  });
+
+  app.patch("/ops/online-orders/:id/fulfilment-status", async (request, reply) => {
+    if (!await requirePermission(request, reply, "manage_ops")) return;
+    const requestedStatus = String(request.body?.fulfilmentStatus || "");
+    const current = await pool.query(
+      `SELECT id, external_order_id, external_reference, payment_status, fulfilment_status
+       FROM online_order_inbox WHERE id = $1`,
+      [request.params.id]
+    );
+    const order = current.rows[0];
+    if (!order) {
+      reply.code(404);
+      return { error: "Online order not found" };
+    }
+    if (order.payment_status !== "Captured") {
+      reply.code(409);
+      return { error: "Only Captured orders can change fulfilment status" };
+    }
+    const expectedStatus = nextFulfilmentStatus(order.fulfilment_status || "new");
+    if (!expectedStatus || requestedStatus !== expectedStatus) {
+      reply.code(409);
+      return { error: expectedStatus ? `Next fulfilment status must be ${expectedStatus}` : "Online order is already complete" };
+    }
+    try {
+      await updateRemoteFulfilmentStatus({
+        baseUrl: remoteBaseUrlFromEnv(),
+        secret: process.env.ONLINE_ORDER_SYNC_SECRET || process.env.POS_SYNC_SECRET || "",
+        connectorId: connectorIdFromEnv(),
+        externalOrderId: order.external_order_id,
+        fulfilmentStatus: requestedStatus
+      });
+      const updated = await pool.query(
+        `UPDATE online_order_inbox
+         SET fulfilment_status = $2,
+             raw_payload = jsonb_set(raw_payload, '{fulfilmentStatus}', to_jsonb($2::text), true),
+             last_error = NULL,
+             updated_at = now()
+         WHERE id = $1
+         RETURNING *`,
+        [order.id, requestedStatus]
+      );
+      const result = publicInboxOrder(updated.rows[0]);
+      emit("online_order.updated", result);
+      await auditLog(request, "online_order.fulfilment.update", "online_order_inbox", order.id, {
+        external_order_id: order.external_order_id,
+        from: order.fulfilment_status || "new",
+        to: requestedStatus
+      });
+      return result;
+    } catch (error) {
+      reply.code(error.statusCode || 502);
+      return { error: error.message || "Website order update failed" };
+    }
   });
 
   app.get("/online-orders/:id", async (request, reply) => {
@@ -245,7 +371,7 @@ export default function register({ app, pool, redis, requirePermission, query, e
         await client.query("BEGIN");
         const result = await saveOnlineOrderInbox({ client, payload: order, connectorId, cursor });
         await client.query("COMMIT");
-        if (result.inbox.inserted) emit("online_order.received", eventOrderSummary(result));
+        emit(result.inbox.inserted ? "online_order.received" : "online_order.updated", eventOrderSummary(result));
         return { ok: true, id: result.inbox.id, external_order_id: result.inbox.external_order_id, item_count: result.itemCount };
       } catch (error) {
         await client.query("ROLLBACK");

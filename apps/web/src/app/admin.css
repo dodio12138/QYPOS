@@ -2556,12 +2556,20 @@ body[data-qypos-sidebar-collapsed="1"] .sidebar nav button span {
 }
 
 .reservation-status.is-confirmed,
-.reservation-status.is-completed {
+.reservation-status.is-completed,
+.reservation-status.is-ready,
+.reservation-status.is-collected {
   color: #166534;
   background: #dcfce7;
 }
 
 .reservation-status.is-requested {
+  color: #9a3412;
+  background: #ffedd5;
+}
+
+.reservation-status.is-new,
+.reservation-status.is-preparing {
   color: #9a3412;
   background: #ffedd5;
 }
@@ -2600,6 +2608,51 @@ body[data-qypos-sidebar-collapsed="1"] .sidebar nav button span {
 .online-orders-page code {
   overflow-wrap: anywhere;
   font-size: 11px;
+}
+
+.online-order-row-actions,
+.online-order-detail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.online-order-fulfilment-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px;
+  border: 1px solid #dce2e7;
+  border-radius: 9px;
+  background: #f8fafc;
+}
+
+.online-order-fulfilment-buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.online-order-fulfilment-buttons button.is-complete:disabled {
+  border-color: #86efac;
+  color: #166534;
+  background: #dcfce7;
+  opacity: 1;
+}
+
+.online-order-fulfilment-buttons button.is-pending:disabled {
+  border-color: transparent;
+  color: #94a3b8;
+  background: transparent;
+  opacity: 1;
 }
 
 .online-order-raw {

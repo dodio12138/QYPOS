@@ -200,7 +200,7 @@ Delivery reconciliation also includes a twice-daily automatic sync switch. When 
 
 ### Website order and reservation sync
 
-The `online-order-connector` receives both captured Granny Noodles website orders and reservations. The streams keep independent cursors; reservation imports persist a pending ACK in the same local transaction and retry it after restarts when the website ACK is temporarily unavailable. Configure the website and server-only secrets in `.env`:
+The `online-order-connector` receives both captured Granny Noodles website orders and reservations. The streams keep independent cursors; reservation imports persist a pending ACK in the same local transaction and retry it after restarts when the website ACK is temporarily unavailable. Website orders follow `New -> Preparing -> Ready -> Collected`: the Admin Website page always shows **Confirm**, **Ready**, and **Collected**, enables only the next valid action, signs the update on the API server, and refreshes the local snapshot from the website's `order.updated` SSE event. Configure the website and server-only secrets in `.env`:
 
 ```env
 ONLINE_ORDER_BASE_URL=https://grannynoodles.co.uk
@@ -216,7 +216,7 @@ RESERVATION_CONNECTOR_ID=qypos-main-till
 RESERVATION_CURSOR=0
 ```
 
-Keep these secrets in the API and Connector containers and never expose them through `NEXT_PUBLIC_*`. The Admin Website page combines reservations and online orders, while reservation date and time are displayed directly as `Europe/London` wall time.
+Keep these secrets in the API and Connector containers and never expose them through `NEXT_PUBLIC_*`. The API container also receives `ONLINE_ORDER_BASE_URL` and `ONLINE_ORDER_CONNECTOR_ID` so fulfilment actions can be sent directly to the website. The Admin Website page combines reservations and online orders, while reservation date and time are displayed directly as `Europe/London` wall time. New confirmed or review-required reservations also open a sound/vibration alert on the signed-in POS front counter; a 24-hour catch-up covers missed WebSocket events, and POS/Admin acknowledgement records stay independent.
 
 ### Dojo terminal payments (Pay at Counter)
 

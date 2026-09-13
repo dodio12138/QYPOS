@@ -9,6 +9,8 @@ import {
   parseSseText,
   signedHeaders
 } from "../apps/online-order-connector/src/worker.js";
+import registerOnlineOrders, { nextFulfilmentStatus, updateRemoteFulfilmentStatus } from "../apps/api/src/routes/online-orders.js";
+import { withEnv } from "./helpers.mjs";
 
 test("connector monitors only during the configured opening window", () => {
   const config = connectorConfig({
@@ -36,6 +38,7 @@ test("connector fetches, imports, and ACKs an available order", async () => {
     externalOrderId: "website-order-1",
     reference: "GN-1",
     paymentStatus: "Captured",
+    fulfilmentStatus: "new",
     currency: "GBP",
     totalMinor: 100,
     customer: { name: "Customer" },
@@ -71,6 +74,136 @@ test("connector fetches, imports, and ACKs an available order", async () => {
   assert.equal(calls[2].options.method, "POST");
   assert.match(calls[2].url, /\/ack$/);
   assert.match(signedHeaders({ secret: "secret", method: "GET", url: "https://example.test/path" })["X-QYPOS-Sync-Signature"], /^sha256=/);
+});
+
+test("connector refreshes an updated order without sending a second ACK", async () => {
+  const calls = [];
+  const detail = {
+    externalOrderId: "website-order-1", reference: "GN-1", paymentStatus: "Captured", fulfilmentStatus: "ready",
+    currency: "GBP", totalMinor: 100, customer: { name: "Customer" },
+    items: [{ sourceItemId: "item-1", nameEn: "Noodles", nameZh: "面", quantity: 1, unitPriceMinor: 100, lineTotalMinor: 100 }],
+    createdAt: "2026-08-22T12:00:00.000Z"
+  };
+  const connector = new OnlineOrderConnector({
+    baseUrl: "https://example.test", syncSecret: "sync-secret", importSecret: "import-secret",
+    connectorId: "restaurant-pos-1", cursor: "124", localApiUrl: "http://api:4000",
+    reconnectMinMs: 1, reconnectMaxMs: 2
+  }, {
+    fetchImpl: async (url, options = {}) => {
+      calls.push({ url, options });
+      return { ok: true, status: 200, async json() { return url.includes("/internal/") ? { ok: true } : detail; } };
+    },
+    logger: { info() {}, error() {}, warn() {} }
+  });
+
+  await connector.handleEvent({ event: "order.updated", id: "125", data: JSON.stringify({ orderId: "website-order-1" }) });
+
+  assert.equal(connector.cursor, "125");
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].url, /\/api\/pos\/orders\/website-order-1$/);
+  assert.match(calls[1].url, /\/internal\/online-orders\/import$/);
+  assert.equal(calls.some((call) => call.url.endsWith("/ack")), false);
+});
+
+test("website fulfilment update signs the exact PATCH body and follows the forward path", async () => {
+  const calls = [];
+  const timestamp = 1789300000;
+  const result = await updateRemoteFulfilmentStatus({
+    baseUrl: "https://example.test",
+    secret: "sync-secret",
+    connectorId: "qypos-main-till",
+    externalOrderId: "website/order 1",
+    fulfilmentStatus: "ready",
+    timestamp,
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      return { ok: true, status: 200, async text() { return JSON.stringify({ fulfilmentStatus: "ready" }); } };
+    }
+  });
+
+  assert.deepEqual(result, { fulfilmentStatus: "ready" });
+  assert.equal(calls[0].options.method, "PATCH");
+  assert.equal(calls[0].options.body, '{"connectorId":"qypos-main-till","fulfilmentStatus":"ready"}');
+  assert.equal(calls[0].options.headers.Authorization, "Bearer sync-secret");
+  assert.equal(calls[0].options.headers["X-QYPOS-Sync-Timestamp"], String(timestamp));
+  assert.equal(
+    calls[0].options.headers["X-QYPOS-Sync-Signature"],
+    signedHeaders({ secret: "sync-secret", method: "PATCH", url: calls[0].url, body: calls[0].options.body, timestamp })["X-QYPOS-Sync-Signature"]
+  );
+  assert.equal(nextFulfilmentStatus("new"), "preparing");
+  assert.equal(nextFulfilmentStatus("preparing"), "ready");
+  assert.equal(nextFulfilmentStatus("ready"), "collected");
+  assert.equal(nextFulfilmentStatus("collected"), null);
+  assert.equal(nextFulfilmentStatus("cancelled"), null);
+});
+
+test("admin fulfilment route updates local state only after the website accepts the transition", async () => {
+  let handler;
+  const statements = [];
+  const emitted = [];
+  const audited = [];
+  const app = {
+    get() {},
+    post() {},
+    patch(path, routeHandler) { if (path.endsWith("/fulfilment-status")) handler = routeHandler; }
+  };
+  const pool = {
+    async query(sql, params) {
+      statements.push({ sql, params });
+      if (sql.includes("SELECT id, external_order_id")) {
+        return { rows: [{ id: "inbox-1", external_order_id: "website-order-1", external_reference: "GN-1", payment_status: "Captured", fulfilment_status: "new" }] };
+      }
+      if (sql.includes("UPDATE online_order_inbox")) {
+        return { rows: [{
+          id: "inbox-1", external_order_id: "website-order-1", external_reference: "GN-1", payment_status: "Captured",
+          fulfilment_status: "preparing", currency: "GBP", total_minor: 100, customer_payload: { name: "Customer" },
+          status: "received", last_error: null, received_at: "2026-08-22T12:00:00.000Z", updated_at: "2026-08-22T12:01:00.000Z"
+        }] };
+      }
+      return { rows: [] };
+    }
+  };
+  registerOnlineOrders({
+    app, pool, redis: {}, query: async () => [], emit: (event, data) => emitted.push({ event, data }),
+    requirePermission: async () => true, getSettings: async () => ({}), selectPrinter: () => null, isValidPrinter: () => false,
+    auditLog: async (...args) => audited.push(args)
+  });
+  const originalFetch = globalThis.fetch;
+  let remoteBody;
+  let remoteAccepted = false;
+  globalThis.fetch = async (_url, options) => {
+    remoteBody = options.body;
+    if (!remoteAccepted) return { ok: false, status: 409, async text() { return '{"error":"invalid transition"}'; } };
+    return { ok: true, status: 200, async text() { return '{"fulfilmentStatus":"preparing"}'; } };
+  };
+  const reply = { statusCode: 200, code(value) { this.statusCode = value; return this; } };
+  try {
+    const config = {
+      ONLINE_ORDER_BASE_URL: "https://example.test",
+      ONLINE_ORDER_SYNC_SECRET: "sync-secret",
+      ONLINE_ORDER_CONNECTOR_ID: "qypos-main-till"
+    };
+    const rejected = await withEnv(config, () => handler({ params: { id: "inbox-1" }, body: { fulfilmentStatus: "preparing" } }, reply));
+    assert.equal(reply.statusCode, 409);
+    assert.equal(rejected.error, "invalid transition");
+    assert.equal(statements.some((item) => item.sql.includes("UPDATE online_order_inbox")), false);
+
+    remoteAccepted = true;
+    reply.statusCode = 200;
+    const result = await withEnv({
+      ONLINE_ORDER_BASE_URL: "https://example.test",
+      ONLINE_ORDER_SYNC_SECRET: "sync-secret",
+      ONLINE_ORDER_CONNECTOR_ID: "qypos-main-till"
+    }, () => handler({ params: { id: "inbox-1" }, body: { fulfilmentStatus: "preparing" } }, reply));
+    assert.equal(reply.statusCode, 200);
+    assert.equal(remoteBody, '{"connectorId":"qypos-main-till","fulfilmentStatus":"preparing"}');
+    assert.equal(result.fulfilment_status, "preparing");
+    assert.equal(statements.some((item) => item.sql.includes("UPDATE online_order_inbox")), true);
+    assert.equal(emitted[0].event, "online_order.updated");
+    assert.equal(audited.length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("reservation connector uses an independent cursor and config fallback", () => {

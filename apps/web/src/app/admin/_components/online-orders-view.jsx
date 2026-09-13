@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, Eye, RefreshCw, ShoppingBag } from "lucide-react";
+import { CalendarDays, Check, Eye, RefreshCw, ShoppingBag } from "lucide-react";
 import { api, money, t } from "./helpers";
 
 function customerValue(customer, key) { return customer?.[key] || "—"; }
@@ -17,6 +17,46 @@ function reservationStatus(status, locale) {
   return label ? t(locale, label[0], label[1]) : status;
 }
 
+function fulfilmentStatus(status, locale) {
+  const labels = {
+    new: ["新订单", "New"], preparing: ["制作中", "Preparing"], ready: ["已备妥", "Ready"],
+    collected: ["已完成", "Completed"], cancelled: ["已取消", "Cancelled"]
+  };
+  const label = labels[status];
+  return label ? t(locale, label[0], label[1]) : status;
+}
+
+function nextFulfilmentStatus(status) {
+  return { new: "preparing", preparing: "ready", ready: "collected" }[status] || null;
+}
+
+const FULFILMENT_STEPS = [
+  { status: "preparing", rank: 1, zh: "确认", en: "Confirm" },
+  { status: "ready", rank: 2, zh: "Ready", en: "Ready" },
+  { status: "collected", rank: 3, zh: "Collected", en: "Collected" }
+];
+
+function FulfilmentButtons({ status, busy, locale, onAdvance }) {
+  const rank = { new: 0, preparing: 1, ready: 2, collected: 3 }[status] ?? -1;
+  return <div className="online-order-fulfilment-buttons" aria-label={t(locale, "订单履约步骤", "Order fulfilment steps")}>
+    {FULFILMENT_STEPS.map((step) => {
+      const complete = rank >= step.rank;
+      const next = rank + 1 === step.rank;
+      return <button
+        type="button"
+        key={step.status}
+        className={complete ? "is-complete" : next ? "primary is-next" : "is-pending"}
+        disabled={busy || !next}
+        onClick={() => onAdvance(step.status)}
+        aria-label={`${t(locale, step.zh, step.en)}${complete ? t(locale, "，已完成", ", completed") : ""}`}
+      >
+        {complete && <Check size={14} />}
+        {busy && next ? t(locale, "同步中…", "Syncing…") : t(locale, step.zh, step.en)}
+      </button>;
+    })}
+  </div>;
+}
+
 export default function WebsiteView({ locale, currency, onNotify, requestedReservationId, onRequestedReservationOpened }) {
   const [section, setSection] = useState("reservations");
   const [orders, setOrders] = useState({ items: [], total: 0 });
@@ -25,6 +65,7 @@ export default function WebsiteView({ locale, currency, onNotify, requestedReser
   const [selectedReservation, setSelectedReservation] = useState(null);
   const [reservationFilter, setReservationFilter] = useState("all");
   const [busy, setBusy] = useState(false);
+  const [statusBusyId, setStatusBusyId] = useState(null);
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -43,7 +84,10 @@ export default function WebsiteView({ locale, currency, onNotify, requestedReser
 
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
-    const onWebsiteEvent = () => refresh();
+    const onWebsiteEvent = () => {
+      refresh();
+      if (selectedOrder?.id) api(`/ops/online-orders/${encodeURIComponent(selectedOrder.id)}`).then(setSelectedOrder).catch(() => {});
+    };
     const timer = window.setInterval(refresh, 15000);
     window.addEventListener("qypos:online-order-received", onWebsiteEvent);
     window.addEventListener("qypos:reservation-received", onWebsiteEvent);
@@ -52,7 +96,7 @@ export default function WebsiteView({ locale, currency, onNotify, requestedReser
       window.removeEventListener("qypos:online-order-received", onWebsiteEvent);
       window.removeEventListener("qypos:reservation-received", onWebsiteEvent);
     };
-  }, [refresh]);
+  }, [refresh, selectedOrder?.id]);
 
   async function showOrder(order) {
     try { setSelectedReservation(null); setSelectedOrder(await api(`/ops/online-orders/${order.id}`)); }
@@ -61,6 +105,23 @@ export default function WebsiteView({ locale, currency, onNotify, requestedReser
   async function showReservation(reservation) {
     try { setSelectedOrder(null); setSelectedReservation(await api(`/ops/reservations/${reservation.id}`)); }
     catch (error) { onNotify(error.message); }
+  }
+  async function advanceOrder(order, targetStatus) {
+    if (nextFulfilmentStatus(order.fulfilment_status || "new") !== targetStatus) return;
+    setStatusBusyId(order.id);
+    try {
+      const updated = await api(`/ops/online-orders/${encodeURIComponent(order.id)}/fulfilment-status`, {
+        method: "PATCH",
+        body: JSON.stringify({ fulfilmentStatus: targetStatus })
+      });
+      setOrders((current) => ({ ...current, items: current.items.map((item) => item.id === order.id ? { ...item, ...updated } : item) }));
+      setSelectedOrder((current) => current?.id === order.id ? { ...current, ...updated } : current);
+      onNotify(t(locale, `订单已更新为${fulfilmentStatus(targetStatus, locale)}`, `Order updated to ${fulfilmentStatus(targetStatus, locale)}`));
+    } catch (error) {
+      onNotify(error.message);
+    } finally {
+      setStatusBusyId(null);
+    }
   }
 
   useEffect(() => {
@@ -108,9 +169,9 @@ export default function WebsiteView({ locale, currency, onNotify, requestedReser
 
     {section === "orders" && <section className="panel settings-section">
       <div className="panel-title"><h2>{t(locale, "已接收网络订单", "Received online orders")}</h2><span className="muted">{orders.total}</span></div>
-      <div className="table-scroll"><table className="data-table"><thead><tr><th>{t(locale, "订单号", "Reference")}</th><th>UUID</th><th>{t(locale, "顾客", "Customer")}</th><th>{t(locale, "付款", "Payment")}</th><th>{t(locale, "总额", "Total")}</th><th>{t(locale, "接收时间", "Received")}</th><th /></tr></thead><tbody>
-        {orders.items.map((order) => <tr key={order.id}><td>{order.external_reference}</td><td><code>{order.external_order_id}</code></td><td>{customerValue(order.customer, "name")}</td><td>{order.payment_status}</td><td>{money(Number(order.total_minor) / 100, order.currency || currency, locale)}</td><td>{new Date(order.received_at).toLocaleString(locale)}</td><td><button type="button" className="icon-button" onClick={() => showOrder(order)} title={t(locale, "查看原始订单", "View raw order")}><Eye size={16} /></button></td></tr>)}
-        {!orders.items.length && <tr><td colSpan="7" className="muted">{t(locale, "暂无网络订单", "No online orders received")}</td></tr>}
+      <div className="table-scroll"><table className="data-table"><thead><tr><th>{t(locale, "订单号", "Reference")}</th><th>UUID</th><th>{t(locale, "顾客", "Customer")}</th><th>{t(locale, "付款", "Payment")}</th><th>{t(locale, "履约状态", "Fulfilment")}</th><th>{t(locale, "总额", "Total")}</th><th>{t(locale, "接收时间", "Received")}</th><th /></tr></thead><tbody>
+        {orders.items.map((order) => <tr key={order.id}><td>{order.external_reference}</td><td><code>{order.external_order_id}</code></td><td>{customerValue(order.customer, "name")}</td><td>{order.payment_status}</td><td><span className={`reservation-status is-${order.fulfilment_status || "new"}`}>{fulfilmentStatus(order.fulfilment_status || "new", locale)}</span></td><td>{money(Number(order.total_minor) / 100, order.currency || currency, locale)}</td><td>{new Date(order.received_at).toLocaleString(locale)}</td><td><div className="online-order-row-actions"><FulfilmentButtons status={order.fulfilment_status || "new"} busy={statusBusyId === order.id} locale={locale} onAdvance={(targetStatus) => advanceOrder(order, targetStatus)} /><button type="button" className="icon-button" onClick={() => showOrder(order)} title={t(locale, "查看原始订单", "View raw order")}><Eye size={16} /></button></div></td></tr>)}
+        {!orders.items.length && <tr><td colSpan="8" className="muted">{t(locale, "暂无网络订单", "No online orders received")}</td></tr>}
       </tbody></table></div>
     </section>}
 
@@ -121,8 +182,8 @@ export default function WebsiteView({ locale, currency, onNotify, requestedReser
     </section>}
 
     {selectedOrder && <section className="panel settings-section online-order-detail">
-      <div className="panel-title"><h2>{selectedOrder.external_reference}</h2><button type="button" onClick={() => setSelectedOrder(null)}>×</button></div>
-      <div className="online-order-meta"><span><b>UUID</b><code>{selectedOrder.external_order_id}</code></span><span><b>{t(locale, "顾客", "Customer")}</b>{customerValue(selectedOrder.customer, "name")}</span><span><b>{t(locale, "电话", "Phone")}</b>{customerValue(selectedOrder.customer, "phone")}</span><span><b>Email</b>{customerValue(selectedOrder.customer, "email")}</span><span><b>{t(locale, "备注", "Note")}</b>{customerValue(selectedOrder.customer, "note")}</span><span><b>{t(locale, "总额", "Total")}</b>{money(Number(selectedOrder.total_minor) / 100, selectedOrder.currency || currency, locale)}</span></div>
+      <div className="panel-title"><h2>{selectedOrder.external_reference}</h2><div className="online-order-detail-actions"><FulfilmentButtons status={selectedOrder.fulfilment_status || "new"} busy={statusBusyId === selectedOrder.id} locale={locale} onAdvance={(targetStatus) => advanceOrder(selectedOrder, targetStatus)} /><button type="button" onClick={() => setSelectedOrder(null)}>×</button></div></div>
+      <div className="online-order-meta"><span><b>{t(locale, "履约状态", "Fulfilment")}</b><span className={`reservation-status is-${selectedOrder.fulfilment_status || "new"}`}>{fulfilmentStatus(selectedOrder.fulfilment_status || "new", locale)}</span></span><span><b>UUID</b><code>{selectedOrder.external_order_id}</code></span><span><b>{t(locale, "顾客", "Customer")}</b>{customerValue(selectedOrder.customer, "name")}</span><span><b>{t(locale, "电话", "Phone")}</b>{customerValue(selectedOrder.customer, "phone")}</span><span><b>Email</b>{customerValue(selectedOrder.customer, "email")}</span><span><b>{t(locale, "备注", "Note")}</b>{customerValue(selectedOrder.customer, "note")}</span><span><b>{t(locale, "总额", "Total")}</b>{money(Number(selectedOrder.total_minor) / 100, selectedOrder.currency || currency, locale)}</span></div>
       <div className="table-scroll"><table className="data-table"><thead><tr><th>sourceItemId</th><th>{t(locale, "英文名称", "English name")}</th><th>{t(locale, "中文名称", "Chinese name")}</th><th>{t(locale, "选项", "Option")}</th><th>{t(locale, "数量", "Qty")}</th><th>{t(locale, "单价", "Unit")}</th><th>{t(locale, "小计", "Line total")}</th></tr></thead><tbody>
         {selectedOrder.items.map((item) => <tr key={item.id}><td><code>{item.source_item_id}</code></td><td>{item.name_en}</td><td>{item.name_zh}</td><td>{item.option_label_en || item.option_label_zh || "—"}</td><td>{item.quantity}</td><td>{money(item.unit_price_minor / 100, selectedOrder.currency, locale)}</td><td>{money(item.line_total_minor / 100, selectedOrder.currency, locale)}</td></tr>)}
       </tbody></table></div><details><summary>{t(locale, "查看原始订单 JSON", "View raw order JSON")}</summary><pre className="online-order-raw">{JSON.stringify(selectedOrder.raw_payload, null, 2)}</pre></details>

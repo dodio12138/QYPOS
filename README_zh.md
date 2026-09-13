@@ -200,7 +200,7 @@ docker compose up --build
 
 ### 网站订单与预约同步
 
-`online-order-connector` 同时接收 Granny Noodles 网站的已付款订单和预约。两类事件使用独立游标；预约会在本地事务中保存待 ACK 记录，网站 ACK 暂时失败时会在重启后继续补发。在 `.env` 中配置网站地址和服务端密钥：
+`online-order-connector` 同时接收 Granny Noodles 网站的已付款订单和预约。两类事件使用独立游标；预约会在本地事务中保存待 ACK 记录，网站 ACK 暂时失败时会在重启后继续补发。网站订单按“新订单 → 制作中 → 已备妥 → 已取餐”推进；后台“网站”页面始终同时显示“确认 / Ready / Collected”三个按钮，只启用当前可执行的下一步，由 API 服务端签名回写网站，再通过网站的 `order.updated` SSE 事件刷新本地权威快照。在 `.env` 中配置网站地址和服务端密钥：
 
 ```env
 ONLINE_ORDER_BASE_URL=https://grannynoodles.co.uk
@@ -216,7 +216,7 @@ RESERVATION_CONNECTOR_ID=qypos-main-till
 RESERVATION_CURSOR=0
 ```
 
-密钥只供 API 和 Connector 容器使用，不要放入 `NEXT_PUBLIC_*`。后台“网站”页面统一显示预约和网络订单；预约日期与时间按 `Europe/London` 墙上时间直接展示。
+密钥只供 API 和 Connector 容器使用，不要放入 `NEXT_PUBLIC_*`。API 容器还会读取 `ONLINE_ORDER_BASE_URL` 和 `ONLINE_ORDER_CONNECTOR_ID`，用于把履约操作直接同步到网站。后台“网站”页面统一显示预约和网络订单；预约日期与时间按 `Europe/London` 墙上时间直接展示。新的已确认或待审核预约也会在已登录的收银前台播放提示音、触发振动并弹窗；前台会补查过去 24 小时内错过的 WebSocket 事件，且前后台已读记录互相独立。
 
 ### Dojo 刷卡机（Pay at Counter）
 

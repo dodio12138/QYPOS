@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- feat: Show website reservation alerts on the POS front counter as well as Admin, with realtime WebSocket delivery, 24-hour missed-event catch-up, reservation detail loading, sound/vibration, and separate per-surface acknowledgement state
+
+- feat: Always show Confirm, Ready, and Collected controls on Admin website orders, enabling the next valid step and marking completed steps; server-side Bearer/HMAC status updates and `order.updated` SSE snapshot refreshes keep the website back office in sync
+
+- fix: Mark online orders imported before the fulfilment controls deploy as locally Collected/Completed without replaying old status updates to the website; newly received orders still begin at Confirm
+
 - fix: Add reservation-alert catch-up and browser-local acknowledgement state so reopening, refocusing, or polling Admin surfaces unhandled new reservations even when their transient WebSocket event was missed
 
 - feat: Add realtime Admin popup, sound, and vibration alerts for website reservations, highlighting review-required bookings with date, time, party size, and guest contacts; alerts can open the reservation detail directly and be tested from Ops
