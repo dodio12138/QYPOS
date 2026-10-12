@@ -109,6 +109,8 @@ ESLint 配置有意保持精简：仅 `js.configs.recommended`（核心是 `no-u
 | `apps/api/src/services/validation.js` | 支付金额校验 |
 | `apps/api/src/services/accounting-csv.js` | 中英双语会计 CSV 结构、公式说明与安全序列化 |
 | `apps/api/src/services/accounting-xlsx.js` | 多工作表会计 Excel 导出与格式 |
+| `apps/api/src/routes/menu-discounts.js` | 限时菜品折扣活动的查询、创建和编辑接口 |
+| `apps/api/src/services/menu-discounts.js` | 活动输入校验与生效活动选择 |
 | `apps/web/src/app/layout.jsx` | 根布局（导入 base.css / pos.css / admin.css） |
 | `apps/web/src/app/page.jsx` | 点餐前台主页面（~864 行，16 个组件已拆分） |
 | `apps/web/src/app/_components/` | POS 前台组件目录（16 个文件） |
@@ -123,6 +125,7 @@ ESLint 配置有意保持精简：仅 `js.configs.recommended`（核心是 `no-u
 | `apps/web/src/app/admin/_components/` | 后台管理组件目录（12 个文件） |
 | `apps/web/src/app/admin/_components/helpers.jsx` | 共享工具函数 (`t`, `money`, 日期等) |
 | `apps/web/src/app/admin/_components/menu-admin.jsx` | 菜单管理（含 13 个子组件，~1288 行） |
+| `apps/web/src/app/admin/_components/menu-discount-view.jsx` | 限时菜品折扣活动管理界面 |
 | `apps/web/src/app/admin/_components/reports-view.jsx` | 报表分析 + 5 个 Canvas 图表 |
 | `apps/web/src/app/admin/_components/report-chart-data.js` | 报表时段累计趋势数据计算 |
 | `apps/web/src/app/admin/_components/schedule-view.jsx` | 排班系统 + DayGanttView |
@@ -150,6 +153,7 @@ ESLint 配置有意保持精简：仅 `js.configs.recommended`（核心是 `no-u
 | `db/migrations/033_reservation_inbox.sql` | 网站预约、同步游标与待 ACK 队列表 |
 | `db/migrations/034_online_order_fulfilment_status.sql` | 网络订单履约状态字段、约束与索引 |
 | `db/migrations/035_complete_historical_online_orders.sql` | 履约功能上线时将既有历史网络订单本地回填为已完成 |
+| `db/migrations/036_timed_menu_discounts.sql` | 限时菜品折扣活动与订单优惠快照 |
 | `apps/api/src/routes/customer-display.js` | 顾客屏状态、账单、抽奖触发与清屏接口 |
 | `apps/api/src/routes/lottery.js` | 抽奖活动、奖项、开奖记录与兑奖接口 |
 | `apps/api/src/services/customer-display.js` | 顾客账单脱敏白名单与 Redis 状态发布 |
@@ -163,6 +167,8 @@ ESLint 配置有意保持精简：仅 `js.configs.recommended`（核心是 `no-u
 | `tests/helpers.mjs` | 共享测试辅助模块 |
 | `tests/pin-hashing.test.mjs` | PIN 哈希单元测试 |
 | `tests/calculations.test.mjs` | 订单计算单元测试 |
+| `tests/menu-discounts.test.mjs` | 限时菜品折扣校验与活动选择测试 |
+| `tests/printer-receipt.test.mjs` | 收银小票活动优惠展示测试 |
 | `tests/api.integration.test.mjs` | API 集成测试（拆分 6 组） |
 | `docker-compose.yml` | Docker 编排（含健康检查/日志轮转/内存限制） |
 | `eslint.config.mjs` | ESLint flat config |
@@ -175,6 +181,7 @@ ESLint 配置有意保持精简：仅 `js.configs.recommended`（核心是 `no-u
 - [docs/UI_UX_BRIEF_zh.md](./docs/UI_UX_BRIEF_zh.md) — UI/UX 设计概要
 - [docs/CUSTOMER_LOTTERY_WHEEL_TASK_zh.md](./docs/CUSTOMER_LOTTERY_WHEEL_TASK_zh.md) — 顾客外屏、账单展示与抽奖轮盘开发任务
 - [docs/CUSTOMER_DISPLAY_WEBSOCKET_zh.md](./docs/CUSTOMER_DISPLAY_WEBSOCKET_zh.md) / [docs/CUSTOMER_DISPLAY_WEBSOCKET.md](./docs/CUSTOMER_DISPLAY_WEBSOCKET.md) — 顾客屏专用 WebSocket 的局域网、WSS、代理与排错配置
+- [docs/TIMED_MENU_DISCOUNT_DESIGN_zh.md](./docs/TIMED_MENU_DISCOUNT_DESIGN_zh.md) — 限时菜品折扣活动、订单快照与账单展示设计
 - [CHANGELOG_zh.md](./CHANGELOG_zh.md) / [CHANGELOG.md](./CHANGELOG.md) — 变更日志
 
 本地数据库默认凭据：`Owner/12138`、`Cashier/1111`、`Kitchen/2222`（以实际 `docker compose exec` 查询为准）。

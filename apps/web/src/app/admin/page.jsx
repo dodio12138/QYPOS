@@ -73,6 +73,7 @@ import {
   rememberAcknowledgedReservationAlert
 } from "./_components/reservation-alert-state";
 import LotteryView from "./_components/lottery-view";
+import MenuDiscountView from "./_components/menu-discount-view";
 
 const tabs = [
   ["orders", ClipboardList, { "zh-CN": "订单", "en-GB": "Orders" }, ["manage_orders"]],
@@ -88,6 +89,7 @@ const tabs = [
   ["delivery", CloudDownload, { "zh-CN": "外卖", "en-GB": "Delivery" }, ["manage_ops"]],
   ["online-orders", ClipboardList, { "zh-CN": "网站", "en-GB": "Website" }, ["manage_ops"]],
   ["layout", Armchair, { "zh-CN": "布局", "en-GB": "Layout" }, ["manage_tables"]],
+  ["menu-discounts", TrendingDown, { "zh-CN": "菜品折扣", "en-GB": "Menu discounts" }, ["manage_menu"]],
   ["lottery", Sparkles, { "zh-CN": "活动", "en-GB": "Activity" }, ["manage_lottery", "redeem_lottery", "control_customer_display"]]
 ];
 const adminGatedTabs = new Set(["dashboard", "reports", "schedule", "settings", "users", "ops", "delivery", "online-orders", "layout", "lottery"]);
@@ -810,6 +812,7 @@ export default function AdminPage() {
         {activeTab === "menu" && (user.permissions.includes("manage_menu")
           ? <MenuAdmin menu={menu} locale={locale} currency={currency} onSaved={refresh} onNotify={showNotice} />
           : <MenuAvailabilityAdmin menu={menu} locale={locale} currency={currency} onSaved={refresh} onNotify={showNotice} />)}
+        {activeTab === "menu-discounts" && <MenuDiscountView menu={menu} locale={locale} currency={currency} onNotify={showNotice} />}
         {activeTab === "dashboard" && <Dashboard dashboard={dashboard} auditLogs={auditLogs} locale={locale} currency={currency} />}
         {activeTab === "reports" && <ReportsAnalytics report={report} setReport={setReport} locale={locale} currency={currency} />}
         {activeTab === "schedule" && <StaffScheduleView locale={locale} currency={currency} onNotify={showNotice} canManage={user.permissions.includes("manage_staff_schedules") || adminGrantTab === "schedule"} />}

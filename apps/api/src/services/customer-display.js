@@ -97,6 +97,7 @@ export async function resetCustomerDisplay({ redis, broadcast, idleContent = {} 
 }
 
 function displayItem(item) {
+  const promotionDiscount = Math.max(0, numberOrZero(item.promotion_discount));
   return {
     name_i18n: item.name_i18n ?? {},
     variant_name_i18n: item.variant_name_i18n ?? {},
@@ -106,7 +107,11 @@ function displayItem(item) {
     })),
     quantity: Math.max(0, Number(item.quantity || 0)),
     unit_price: numberOrZero(item.unit_price),
-    line_total: numberOrZero(item.line_total)
+    line_total: numberOrZero(item.line_total),
+    promotion_name_i18n: item.promotion_name_i18n ?? {},
+    promotion_discount_rate: item.promotion_discount_rate == null ? null : numberOrZero(item.promotion_discount_rate),
+    promotion_discount: promotionDiscount,
+    reduced_line_total: Math.max(0, numberOrZero(item.line_total) - promotionDiscount)
   };
 }
 
@@ -116,6 +121,8 @@ export function buildCustomerBill({ order, items = [], payments = [], settings =
     0
   );
   const total = numberOrZero(order?.total);
+  const promotionDiscount = Math.max(0, numberOrZero(order?.promotion_discount));
+  const discount = Math.max(0, numberOrZero(order?.discount));
   const paid = Math.min(total, Math.max(0, applied));
   return {
     order_no: order?.order_no ?? "",
@@ -124,7 +131,9 @@ export function buildCustomerBill({ order, items = [], payments = [], settings =
     currency: settings.currency ?? "GBP",
     items: items.filter((item) => item.status !== "cancelled").map(displayItem),
     subtotal: numberOrZero(order?.subtotal),
-    discount: numberOrZero(order?.discount),
+    discount,
+    promotion_discount: promotionDiscount,
+    manual_discount: Math.max(0, discount - promotionDiscount),
     service_charge: numberOrZero(order?.service_charge),
     tax: numberOrZero(order?.tax),
     total,

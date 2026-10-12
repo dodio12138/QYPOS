@@ -88,6 +88,7 @@
 - 菜品分类浏览、规格选择、加料/备注
 - 加料组必选/可选规则与默认选项
 - 订单加菜、折扣（封顶至小计金额）、服务费调整
+- 按英国本地时间设定菜品限时折扣，订单保存活动快照，账单与小票显示优惠
 - 多种支付方式：现金、刷卡、扫码、其他，以及 **Dojo Go** 刷卡终端；支持同一订单按任意金额混合使用现金和银行卡支付
 - 支持零元结账、管理员授权免单，以及现金超额实收（客人无需找零）
 - 餐桌状态实时更新（WebSocket）
@@ -358,6 +359,7 @@ graph TD
 | `/orders/:id/items` | POST | 加菜 | `create_order` |
 | `/menu/categories` | CRUD | 菜单分类管理 | `manage_menu` |
 | `/menu/items` | CRUD | 菜品管理 | `manage_menu` |
+| `/menu/discount-campaigns` | GET/POST/PATCH | 限时菜品折扣活动 | `manage_menu` |
 | `/menu/option-presets` | CRUD | 规格与加料预设管理 | `manage_menu` |
 | `/menu/modifier-groups/:id/apply-option-preset` | POST | 将预设绑定到指定加料组 | `manage_menu` |
 | `/settings` | GET/PUT | 系统设置 | 读公开 / 写需权限 |

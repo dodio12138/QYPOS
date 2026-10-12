@@ -258,8 +258,17 @@ function buildReceiptDoc({ order, items, payments, settings, table }) {
     const mods = (item.modifiers ?? []).reduce((s, m) => s + Number(m.price_delta), 0);
     const unit = Number(item.unit_price) + mods;
     const amount = unit * Number(item.quantity);
+    const promotionDiscount = Math.max(0, Number(item.promotion_discount ?? 0));
+    const reducedAmount = Math.max(0, amount - promotionDiscount);
     doc.push(ROW(name.zh, item.quantity, moneyShort(unit, currency), moneyShort(amount, currency)));
     if (name.en) doc.push(T(`  ${name.en}`));
+    if (promotionDiscount > 0) {
+      const promotion = bilingualName(item.promotion_name_i18n);
+      const rate = item.promotion_discount_rate == null ? "" : ` (${item.promotion_discount_rate}/10)`;
+      doc.push(T(`  活动 Promotion: ${promotion.zh}${promotion.en ? ` / ${promotion.en}` : ""}${rate}`));
+      doc.push(KV("  原价 Original", moneyShort(amount, currency)));
+      doc.push(KV("  折后 Promotion", moneyShort(reducedAmount, currency)));
+    }
     if ((item.modifiers ?? []).length) {
       doc.push(T(`  基础单价 Base: ${moneyShort(item.unit_price, currency)}`));
     }
@@ -276,7 +285,12 @@ function buildReceiptDoc({ order, items, payments, settings, table }) {
   }
   doc.push(R());
   const subtotal = Number(order.subtotal ?? 0);
+  const promotionDiscount = Math.max(0, Number(order.promotion_discount ?? 0));
+  const totalDiscount = Math.max(0, Number(order.discount ?? 0));
+  const manualDiscount = Math.max(0, totalDiscount - promotionDiscount);
   doc.push(KV("小计 Subtotal", moneyShort(subtotal, currency)));
+  if (promotionDiscount > 0) doc.push(KV("菜品活动优惠 Promotion", `-${moneyShort(promotionDiscount, currency)}`));
+  if (manualDiscount > 0) doc.push(KV("人工优惠 Manual", `-${moneyShort(manualDiscount, currency)}`));
   if (settings.show_tax_on_receipt) {
     const taxPct = (taxRate * 100).toFixed(taxRate * 100 % 1 ? 1 : 0);
     const taxLabel = pricesIncludeTax
@@ -288,10 +302,10 @@ function buildReceiptDoc({ order, items, payments, settings, table }) {
     const svcPct = (svcRate * 100).toFixed(svcRate * 100 % 1 ? 1 : 0);
     doc.push(KV(`服务费 Service (${svcPct}%)`, moneyShort(order.service_charge ?? 0, currency)));
   }
-  if (Number(order.discount) > 0) {
-    doc.push(KV("折扣 Discount", `-${moneyShort(order.discount, currency)}`));
+  if (totalDiscount > 0) {
+    doc.push(KV("优惠合计 Discount", `-${moneyShort(totalDiscount, currency)}`));
   }
-  doc.push(KV("合计 TOTAL", moneyShort(order.total, currency), { bold: true, large: true }));
+  doc.push(KV("应付 TOTAL", moneyShort(order.total, currency), { bold: true, large: true }));
 
   if (payments?.length) {
     doc.push(R()); doc.push(T("付款明细 / Payments"));

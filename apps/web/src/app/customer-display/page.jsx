@@ -146,6 +146,12 @@ function normalizeItem(item, locale, currency) {
     quantity: toNumber(item?.quantity, 1),
     unitPrice: toNumber(item?.unit_price ?? item?.price),
     lineTotal: toNumber(item?.line_total ?? item?.total ?? item?.amount),
+    promotionName: labelOf(item?.promotion_name_i18n, locale),
+    promotionNameZh: labelOf(item?.promotion_name_i18n, "zh-CN"),
+    promotionNameEn: labelOf(item?.promotion_name_i18n, "en-GB"),
+    promotionDiscountRate: item?.promotion_discount_rate == null ? null : toNumber(item.promotion_discount_rate),
+    promotionDiscount: Math.max(0, toNumber(item?.promotion_discount)),
+    reducedLineTotal: Math.max(0, toNumber(item?.reduced_line_total ?? item?.line_total ?? item?.total ?? item?.amount) - (item?.reduced_line_total == null ? Math.max(0, toNumber(item?.promotion_discount)) : 0)),
     modifiers: Array.isArray(item?.modifiers)
       ? item.modifiers.map((modifier, index) => ({
           id: modifier?.id || modifier?.modifier_id || `${index}`,
@@ -162,9 +168,13 @@ function normalizeItem(item, locale, currency) {
 
 function normalizeTotals(payload, locale, currency) {
   const totals = payload?.totals || payload || {};
+  const promotionDiscount = Math.max(0, toNumber(totals?.promotion_discount ?? totals?.promotionDiscount));
+  const discount = Math.max(0, toNumber(totals?.discount));
   return {
     subtotal: toNumber(totals?.subtotal),
-    discount: toNumber(totals?.discount),
+    discount,
+    promotionDiscount,
+    manualDiscount: Math.max(0, toNumber(totals?.manual_discount ?? totals?.manualDiscount, discount - promotionDiscount)),
     serviceCharge: toNumber(totals?.service_charge ?? totals?.serviceCharge),
     tax: toNumber(totals?.tax ?? totals?.tax_amount),
     total: toNumber(totals?.total),
@@ -482,10 +492,20 @@ function BillRows({ items, locale, currency }) {
                 {item.variantEn && item.variantEn !== (item.variantZh || item.variant) ? <small>{item.variantEn}</small> : null}
               </span>
             ) : null}
+            {item.promotionDiscount ? (
+              <span className="customer-display-promotion">
+                {bilingual("活动", "Offer")}: {item.promotionNameZh || item.promotionNameEn || item.promotionName}
+                {item.promotionNameEn && item.promotionNameEn !== (item.promotionNameZh || item.promotionName) ? ` / ${item.promotionNameEn}` : ""}
+                {item.promotionDiscountRate != null ? ` (${item.promotionDiscountRate}${bilingual("折", "/10")})` : ""}
+              </span>
+            ) : null}
           </div>
           <span className="customer-display-bill-quantity">{item.quantity}</span>
           <span className="customer-display-bill-unit">{money(item.unitPrice, currency, locale)}</span>
-          <strong className="customer-display-bill-amount">{money(item.lineTotal, currency, locale)}</strong>
+          <strong className="customer-display-bill-amount">
+            {item.promotionDiscount ? <del>{money(item.lineTotal, currency, locale)}</del> : null}
+            <span>{money(item.promotionDiscount ? item.reducedLineTotal : item.lineTotal, currency, locale)}</span>
+          </strong>
           {item.modifiers.length ? (
             <div className="customer-display-modifiers">
               {item.modifiers.map((modifier) => (
@@ -628,6 +648,16 @@ export default function CustomerDisplayPage() {
       document.body.classList.remove("customer-display-body");
     };
   }, [locale]);
+
+  useEffect(() => {
+    const billVisible = !loading && (effectiveState.mode === "bill" || effectiveState.mode === "paid");
+    document.documentElement.classList.toggle("customer-display-scroll-bill", billVisible);
+    document.body.classList.toggle("customer-display-scroll-bill", billVisible);
+    return () => {
+      document.documentElement.classList.remove("customer-display-scroll-bill");
+      document.body.classList.remove("customer-display-scroll-bill");
+    };
+  }, [loading, effectiveState.mode]);
 
   // This route runs on a dedicated customer-facing tablet. Keep the receipt
   // scrollable and the wheel draggable, but block browser gestures that can
@@ -922,14 +952,20 @@ export default function CustomerDisplayPage() {
 
               <div className="customer-display-totals">
                 <div><span>{bilingual("小计", "Subtotal")}</span><strong>{money(effectiveState.payload.totals.subtotal, currency, locale)}</strong></div>
+                {effectiveState.payload.totals.promotionDiscount ? (
+                  <div><span>{bilingual("菜品活动优惠", "Menu promotion")}</span><strong>-{money(effectiveState.payload.totals.promotionDiscount, currency, locale)}</strong></div>
+                ) : null}
+                {effectiveState.payload.totals.manualDiscount ? (
+                  <div><span>{bilingual("人工优惠", "Manual discount")}</span><strong>-{money(effectiveState.payload.totals.manualDiscount, currency, locale)}</strong></div>
+                ) : null}
                 {effectiveState.payload.totals.discount ? (
-                  <div><span>{bilingual("优惠", "Discount")}</span><strong>-{money(Math.abs(effectiveState.payload.totals.discount), currency, locale)}</strong></div>
+                  <div><span>{bilingual("优惠合计", "Total discount")}</span><strong>-{money(effectiveState.payload.totals.discount, currency, locale)}</strong></div>
                 ) : null}
                 {effectiveState.payload.totals.serviceCharge ? (
                   <div><span>{bilingual("服务费", "Service charge")}</span><strong>{money(effectiveState.payload.totals.serviceCharge, currency, locale)}</strong></div>
                 ) : null}
                 <div className="is-grand-total">
-                  <span>{bilingual("合计", "TOTAL")}</span>
+                  <span>{bilingual("应付", "AMOUNT DUE")}</span>
                   <strong>{money(effectiveState.payload.totals.total, currency, locale)}</strong>
                 </div>
               </div>

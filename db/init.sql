@@ -164,6 +164,27 @@ CREATE TABLE menu_item_variants (
   active BOOLEAN NOT NULL DEFAULT true
 );
 
+CREATE TABLE menu_discount_campaigns (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name_i18n JSONB NOT NULL,
+  discount_rate NUMERIC(5,2) NOT NULL CHECK (discount_rate > 0 AND discount_rate < 10),
+  starts_at TIMESTAMPTZ NOT NULL,
+  ends_at TIMESTAMPTZ NOT NULL,
+  enabled BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT menu_discount_campaigns_time_check CHECK (ends_at > starts_at)
+);
+
+CREATE TABLE menu_discount_campaign_items (
+  campaign_id UUID NOT NULL REFERENCES menu_discount_campaigns(id) ON DELETE CASCADE,
+  item_id UUID NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+  PRIMARY KEY (campaign_id, item_id)
+);
+
+CREATE INDEX menu_discount_campaigns_schedule_idx ON menu_discount_campaigns(enabled, starts_at, ends_at);
+CREATE INDEX menu_discount_campaign_items_item_idx ON menu_discount_campaign_items(item_id, campaign_id);
+
 CREATE TABLE modifier_groups (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   item_id UUID REFERENCES menu_items(id) ON DELETE CASCADE,
@@ -212,6 +233,7 @@ CREATE TABLE orders (
   notes TEXT NOT NULL DEFAULT '',
   subtotal NUMERIC(10,2) NOT NULL DEFAULT 0,
   discount NUMERIC(10,2) NOT NULL DEFAULT 0,
+  promotion_discount NUMERIC(10,2) NOT NULL DEFAULT 0,
   discount_fixed NUMERIC(10,2) NOT NULL DEFAULT 0,
   discount_rate NUMERIC(5,2),
   discount_reason TEXT NOT NULL DEFAULT '',
@@ -239,6 +261,13 @@ CREATE TABLE order_items (
   variant_name_i18n JSONB NOT NULL DEFAULT '{}',
   quantity INTEGER NOT NULL DEFAULT 1,
   unit_price NUMERIC(10,2) NOT NULL,
+  promotion_id UUID REFERENCES menu_discount_campaigns(id) ON DELETE SET NULL,
+  promotion_name_i18n JSONB,
+  promotion_discount_rate NUMERIC(5,2),
+  promotion_discount NUMERIC(10,2) GENERATED ALWAYS AS (
+    CASE WHEN promotion_discount_rate IS NULL THEN 0
+    ELSE ROUND(unit_price * quantity * (1 - promotion_discount_rate / 10), 2) END
+  ) STORED,
   notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'ordered',
   kitchen_printed_at TIMESTAMPTZ,

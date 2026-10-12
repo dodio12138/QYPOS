@@ -211,6 +211,13 @@ export default function PosPage() {
     }
   }
 
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      api("/menu").then(setMenu).catch(() => {});
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   async function checkApiHealth() {
     try {
       await api("/health");

@@ -29,6 +29,10 @@ export default function MenuPicker({ categories, items, selectedCategory, setSel
       <div className="menu-grid">
         {items.map((item) => {
           const minPrice = Math.min(...item.variants.filter((variant) => variant.active).map((variant) => Number(variant.price)));
+          const promotion = item.active_discount;
+          const discountedMinPrice = promotion && Number.isFinite(minPrice)
+            ? Math.round(minPrice * Number(promotion.discount_rate) / 10 * 100) / 100
+            : null;
           const zhName = labelOf(item.name_i18n, "zh-CN");
           const enName = item.name_i18n?.["en-GB"] || item.name_i18n?.["en"] || "";
           return (
@@ -41,7 +45,8 @@ export default function MenuPicker({ categories, items, selectedCategory, setSel
               <strong>{zhName}</strong>
               {enName && enName !== zhName && <em className="product-tile-en">{enName}</em>}
               <span>{labelOf(item.description_i18n, locale) || item.kitchen_group}</span>
-              <b>{Number.isFinite(minPrice) ? money(minPrice, currency, locale) : text(locale, "未定价", "Unpriced")}</b>
+              {promotion ? <small className="product-tile-promotion">{labelOf(promotion.name_i18n, locale)} · {promotion.discount_rate}{text(locale, "折", "/10")}</small> : null}
+              <b>{Number.isFinite(minPrice) ? <>{promotion ? <del>{money(minPrice, currency, locale)}</del> : null} {money(discountedMinPrice ?? minPrice, currency, locale)}</> : text(locale, "未定价", "Unpriced")}</b>
             </button>
           );
         })}
@@ -51,4 +56,3 @@ export default function MenuPicker({ categories, items, selectedCategory, setSel
 }
 
 // ReceiptTitle imported from ./_components/receipt-title
-

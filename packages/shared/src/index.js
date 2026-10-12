@@ -48,13 +48,22 @@ export function calculateTotals(items, settings, overrides = {}) {
     }, 0)
   );
 
+  const promotionDiscount = Math.min(subtotal, roundMoney(items.reduce((sum, item) => {
+    const stored = Number(item.promotion_discount);
+    if (item.promotion_discount != null && Number.isFinite(stored)) return sum + Math.max(0, stored);
+    const rate = Number(item.promotion_discount_rate);
+    if (!Number.isFinite(rate) || rate <= 0 || rate >= 10) return sum;
+    return sum + roundMoney(Number(item.unit_price ?? item.unitPrice ?? 0) * Number(item.quantity ?? 1) * (1 - rate / 10));
+  }, 0)));
+  const afterPromotion = Math.max(0, roundMoney(subtotal - promotionDiscount));
+
   let rateDiscount = 0;
   if (overrides.discount_rate != null) {
     const rate = Number(overrides.discount_rate);
-    rateDiscount = roundMoney(subtotal * (1 - rate / 10));
+    rateDiscount = roundMoney(afterPromotion * (1 - rate / 10));
   }
   const fixedDiscount = roundMoney(Math.max(0, Number(overrides.discount_fixed ?? overrides.discount_amount ?? overrides.discount ?? 0)));
-  const discount = Math.min(subtotal, Math.max(0, roundMoney(rateDiscount + fixedDiscount)));
+  const discount = Math.min(subtotal, Math.max(0, roundMoney(promotionDiscount + rateDiscount + fixedDiscount)));
   const discountedSubtotal = Math.max(0, roundMoney(subtotal - discount));
   const netSales = pricesIncludeTax ? roundMoney(discountedSubtotal / (1 + taxRate)) : discountedSubtotal;
   const tax = pricesIncludeTax ? roundMoney(discountedSubtotal - netSales) : roundMoney(discountedSubtotal * taxRate);
@@ -64,6 +73,7 @@ export function calculateTotals(items, settings, overrides = {}) {
 
   return {
     subtotal,
+    promotionDiscount,
     discount,
     netSales,
     tax,

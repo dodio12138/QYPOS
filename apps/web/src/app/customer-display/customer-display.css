@@ -978,6 +978,11 @@
 .customer-display-bill-title .customer-display-bill-english {
   font-size: 0.84rem;
 }
+.customer-display-bill-title .customer-display-promotion {
+  color: #b45309;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
 .customer-display-bill-title small {
   display: block;
   color: var(--muted);
@@ -989,6 +994,12 @@
   padding-top: 2px;
   font-size: 0.94rem;
 }
+.customer-display-bill-amount {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.customer-display-bill-amount del { color: var(--muted); font-size: 0.78em; font-weight: 500; }
 .customer-display-modifiers {
   grid-column: 1 / -1;
   padding-top: 2px;
@@ -1067,3 +1078,18 @@
 @media (prefers-reduced-motion: reduce) {
   .customer-display-invitation-yes { animation: none; }
 }
+/* Long receipts grow with the page so every item and total stays reachable
+   with a normal vertical swipe. Other kiosk screens keep their fixed layout. */
+.customer-display-root.customer-display-scroll-bill,
+.customer-display-body.customer-display-scroll-bill {
+  height: auto;
+  min-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.customer-display-body.customer-display-scroll-bill { touch-action: pan-y; }
+.customer-display-scroll-bill .customer-display-page { overflow: visible; }
+.customer-display-scroll-bill .customer-display-shell { grid-template-rows: auto; }
+.customer-display-scroll-bill .customer-display-bill-grid { flex: 0 0 auto; }
+.customer-display-scroll-bill .customer-display-bill-panel { grid-template-rows: auto auto auto; }
+.customer-display-scroll-bill .customer-display-bill-list { overflow: visible; }

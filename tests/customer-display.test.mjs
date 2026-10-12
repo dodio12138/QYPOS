@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 const { deterministicLotteryStopUnit, distinctAdjacentWheelColors, equalWheelSliceBounds, equalWheelTargetAngle, lotterySafeStopAngle, lotteryWheelLabelLayout, lotteryWheelSeparatorWidth, LOTTERY_SPIN_MS, lotteryDrawPayload, lotteryPresentationPhase, lotteryTickSchedule, lotteryWheelRotation } = await import("../apps/web/src/app/customer-display/customer-display-helpers.js");
-const { customerDisplayInvitationMatches, customerDisplayMatchesOrder, defaultCustomerDisplayState, displaySettings, shouldRefreshCustomerDisplayOrder } = await import("../apps/api/src/services/customer-display.js");
+const { buildCustomerBill, customerDisplayInvitationMatches, customerDisplayMatchesOrder, defaultCustomerDisplayState, displaySettings, shouldRefreshCustomerDisplayOrder } = await import("../apps/api/src/services/customer-display.js");
 const { nextPosLotteryFeedback, POS_LOTTERY_FEEDBACK_MS } = await import("../apps/web/src/app/_components/customer-display-control-helpers.js");
 
 test("customer display draw sends the ticket, action token, revision, and idempotency key", () => {
@@ -35,6 +35,40 @@ test("order adjustments only refresh the matching bill on the customer display",
   assert.equal(shouldRefreshCustomerDisplayOrder({ mode: "paid", payload: { order_id: "order-a" } }, "order-a"), true);
   assert.equal(shouldRefreshCustomerDisplayOrder({ mode: "bill", payload: { order_id: "order-b" } }, "order-a"), false);
   assert.equal(shouldRefreshCustomerDisplayOrder({ mode: "lottery_ready", payload: { order_id: "order-a" } }, "order-a"), false);
+});
+
+test("customer bill preserves promotion snapshots and separates manual discount", () => {
+  const bill = buildCustomerBill({
+    order: { order_no: "A-1", subtotal: 20, promotion_discount: 4, discount: 5, total: 18 },
+    items: [{
+      name_i18n: { "zh-CN": "牛肉面", "en-GB": "Beef noodles" },
+      quantity: 2,
+      unit_price: 10,
+      line_total: 20,
+      promotion_name_i18n: { "zh-CN": "午市八折", "en-GB": "Lunch offer" },
+      promotion_discount_rate: 8,
+      promotion_discount: 4
+    }]
+  });
+
+  assert.equal(bill.promotion_discount, 4);
+  assert.equal(bill.manual_discount, 1);
+  assert.equal(bill.discount, 5);
+  assert.deepEqual(bill.items[0].promotion_name_i18n, { "zh-CN": "午市八折", "en-GB": "Lunch offer" });
+  assert.equal(bill.items[0].line_total, 20);
+  assert.equal(bill.items[0].reduced_line_total, 16);
+});
+
+test("legacy customer bills retain their existing discount behaviour", () => {
+  const bill = buildCustomerBill({
+    order: { subtotal: 12, discount: 2, total: 10 },
+    items: [{ quantity: 1, unit_price: 12, line_total: 12 }]
+  });
+
+  assert.equal(bill.promotion_discount, 0);
+  assert.equal(bill.manual_discount, 2);
+  assert.equal(bill.items[0].promotion_discount, 0);
+  assert.equal(bill.items[0].reduced_line_total, 12);
 });
 
 test("POS only shows newly observed lottery results and does not restore feedback after refresh", () => {

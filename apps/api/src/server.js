@@ -867,9 +867,9 @@ export async function recalculateOrder(orderId, overrides = {}) {
   const updated = await one(
     `UPDATE orders
      SET subtotal = $2, net_sales = $3, tax = $4, service_charge = $5, total = $6,
-         discount = $7,
-         service_charge_rate = COALESCE($8, service_charge_rate),
-         service_charge_exempt = COALESCE($9, service_charge_exempt),
+         discount = $7, promotion_discount = $8,
+         service_charge_rate = COALESCE($9, service_charge_rate),
+         service_charge_exempt = COALESCE($10, service_charge_exempt),
          updated_at = now()
      WHERE id = $1
      RETURNING *`,
@@ -881,6 +881,7 @@ export async function recalculateOrder(orderId, overrides = {}) {
       totals.serviceCharge,
       totals.total,
       totals.discount,
+      totals.promotionDiscount,
       overrides.service_charge_rate ?? null,
       overrides.service_charge_exempt ?? null
     ]
@@ -966,6 +967,7 @@ import registerSchedules from "./routes/schedules.js";
 import registerUsers from "./routes/users.js";
 import registerSettings from "./routes/settings.js";
 import registerMenu from "./routes/menu.js";
+import registerMenuDiscounts from "./routes/menu-discounts.js";
 import registerFloors from "./routes/floors.js";
 import registerOrders from "./routes/orders.js";
 import registerReports from "./routes/reports.js";
@@ -1049,6 +1051,7 @@ registerSchedules(routeCtx);
 registerUsers(routeCtx);
 registerSettings(routeCtx);
 registerMenu(routeCtx);
+registerMenuDiscounts(routeCtx);
 registerFloors(routeCtx);
 registerOrders(routeCtx);
 registerReports(routeCtx);

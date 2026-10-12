@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- feat: Add timed per-item menu discounts in London time, lock campaign details when items enter an order, combine them with manual order discounts, and show promotion savings on POS, customer-display bills, and receipts
+
+- fix: Allow long customer-display bills to scroll through the final item and total; add the timed menu discount design document
+
 - feat: Show website reservation alerts on the POS front counter as well as Admin, with realtime WebSocket delivery, 24-hour missed-event catch-up, reservation detail loading, sound/vibration, and separate per-surface acknowledgement state
 
 - feat: Always show Confirm, Ready, and Collected controls on Admin website orders, enabling the next valid step and marking completed steps; server-side Bearer/HMAC status updates and `order.updated` SSE snapshot refreshes keep the website back office in sync

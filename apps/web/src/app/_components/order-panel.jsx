@@ -62,9 +62,14 @@ export default function OrderPanel({ order, orders, tables, locale, currency, us
     return text(locale, `外带 ${targetOrder.pickup_no || "-"}`, `Takeaway ${targetOrder.pickup_no || "-"}`);
   }
 
+  const promotionDiscount = Math.max(0, Number(order?.promotion_discount ?? 0));
+  const totalDiscount = Math.max(0, Number(order?.discount ?? 0));
+  const manualDiscount = Math.max(0, totalDiscount - promotionDiscount);
+  const afterPromotion = Math.max(0, Number(order?.subtotal ?? 0) - promotionDiscount);
   const rateDiscAmt = order?.discount_rate != null
-    ? Math.min(Number(order.subtotal ?? 0), Math.max(0, Math.round((Number(order.subtotal ?? 0) * (1 - Number(order.discount_rate) / 10) + 1e-10) * 100) / 100))
+    ? Math.min(manualDiscount, Math.max(0, Math.round((afterPromotion * (1 - Number(order.discount_rate) / 10) + 1e-10) * 100) / 100))
     : 0;
+  const appliedFixedDiscount = Math.max(0, Math.round((manualDiscount - rateDiscAmt) * 100) / 100);
 
   return (
     <section className="panel order-panel">
@@ -121,19 +126,29 @@ export default function OrderPanel({ order, orders, tables, locale, currency, us
             {(order.items || []).map((item) => {
               const locked = Boolean(item.kitchen_printed_at);
               const canVoidThis = locked && voidMode && canVoid;
+              const itemPromotionDiscount = Math.max(0, Number(item.promotion_discount ?? 0));
+              const itemOriginalTotal = Number(item.line_total ?? 0);
+              const promotionName = labelOf(item.promotion_name_i18n, locale);
               return (
-              <VoidableOrderLine
-                key={item.id}
-                item={item}
-                locale={locale}
-                currency={currency}
-                locked={locked}
-                canVoidThis={canVoidThis}
-                voidReason={voidReason}
-                onQuantity={onQuantity}
-                onEditItem={onEditItem}
-                onVoidDone={() => { setVoidMode(false); setVoidReason(""); }}
-              />);
+              <div key={item.id}>
+                <VoidableOrderLine
+                  item={item}
+                  locale={locale}
+                  currency={currency}
+                  locked={locked}
+                  canVoidThis={canVoidThis}
+                  voidReason={voidReason}
+                  onQuantity={onQuantity}
+                  onEditItem={onEditItem}
+                  onVoidDone={() => { setVoidMode(false); setVoidReason(""); }}
+                />
+                {itemPromotionDiscount ? (
+                  <small className="order-line-promotion">
+                    {text(locale, "活动", "Offer")}: {promotionName} {item.promotion_discount_rate != null ? `(${item.promotion_discount_rate}${text(locale, "折", "/10")})` : ""}
+                    {" · "}<del>{money(itemOriginalTotal, currency, locale)}</del>{" → "}<b>{money(Math.max(0, itemOriginalTotal - itemPromotionDiscount), currency, locale)}</b>
+                  </small>
+                ) : null}
+              </div>);
             })}
           </div>
           <label className="notes-box">
@@ -142,6 +157,7 @@ export default function OrderPanel({ order, orders, tables, locale, currency, us
           </label>
           <div className="totals">
             <span>{text(locale, "小计", "Subtotal")} <b>{money(order.subtotal, currency, locale)}</b></span>
+            {promotionDiscount > 0 && <span>{text(locale, "菜品活动优惠", "Menu promotion")} <b>-{money(promotionDiscount, currency, locale)}</b></span>}
             {order.discount_rate != null && (
               <span>
                 {text(locale, "折扣", "Discount")} {order.discount_rate}折<b> -{money(rateDiscAmt, currency, locale)}</b>
@@ -150,13 +166,15 @@ export default function OrderPanel({ order, orders, tables, locale, currency, us
             )}
             {Number(order.discount_fixed) > 0 && (
               <span>
-                {text(locale, "优惠减额", "Fixed discount")}<b> -{money(order.discount_fixed, currency, locale)}</b>
+                {text(locale, "优惠减额", "Fixed discount")}<b> -{money(appliedFixedDiscount, currency, locale)}</b>
                 <button type="button" style={{marginLeft:"6px",fontSize:"11px",padding:"1px 6px",cursor:"pointer"}} onClick={() => onDiscount({ discount_fixed: 0 })}>{text(locale, "撤销", "Undo")}</button>
               </span>
             )}
+            {manualDiscount > 0 && <span>{text(locale, "人工优惠合计", "Manual discount total")} <b>-{money(manualDiscount, currency, locale)}</b></span>}
+            {totalDiscount > 0 && <span>{text(locale, "优惠合计", "Total discount")} <b>-{money(totalDiscount, currency, locale)}</b></span>}
             <span>{text(locale, "税费", "Tax")} <b>{money(order.tax, currency, locale)}</b></span>
             <span>{text(locale, "服务费", "Service")} <b>{money(order.service_charge, currency, locale)}</b></span>
-            <strong>{text(locale, "合计", "Total")} <b>{money(order.total, currency, locale)}</b></strong>
+            <strong>{text(locale, "应付", "Amount due")} <b>{money(order.total, currency, locale)}</b></strong>
           </div>
           <details className="admin-adjustments">
             <summary>{text(locale, "权限操作", "Manager actions")}</summary>

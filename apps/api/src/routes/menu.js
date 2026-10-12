@@ -425,12 +425,21 @@ app.get("/menu", async () => {
   const modifiers = await query("SELECT * FROM modifiers ORDER BY sort_order");
   const notePresets = await query("SELECT * FROM note_presets ORDER BY sort_order, created_at");
   const optionPresets = await query("SELECT * FROM menu_option_presets ORDER BY kind, created_at, name");
+  const activeDiscounts = await query(
+    `SELECT DISTINCT ON (ci.item_id) ci.item_id, c.id, c.name_i18n, c.discount_rate
+     FROM menu_discount_campaign_items ci
+     JOIN menu_discount_campaigns c ON c.id = ci.campaign_id
+     WHERE c.enabled = true AND c.starts_at <= now() AND c.ends_at > now()
+     ORDER BY ci.item_id, c.discount_rate, c.starts_at, c.id`
+  );
+  const discountByItem = new Map(activeDiscounts.map((discount) => [discount.item_id, discount]));
   return {
     categories,
     note_presets: notePresets,
     option_presets: optionPresets,
     items: items.map((item) => ({
       ...item,
+      active_discount: discountByItem.get(item.id) ?? null,
       variants: variants.filter((variant) => variant.item_id === item.id),
       modifier_groups: groups
         .filter((group) => group.item_id === item.id)

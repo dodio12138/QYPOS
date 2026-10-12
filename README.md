@@ -88,6 +88,7 @@ Core Principles:
 - Menu category browsing, variant selection, modifiers & notes
 - Required/optional modifier groups with default selections
 - Order add-items, discount (capped to subtotal), service charge adjustment
+- Timed menu-item promotions with campaign snapshots and savings shown on bills and receipts
 - Multiple payment methods: cash, card, QR, other, and **Dojo Go** terminal
 - Zero-value checkout, admin-authorized complimentary orders, and retained excess cash when no change is requested
 - Real-time table status via WebSocket
@@ -358,6 +359,7 @@ See [Customer Display WebSocket Configuration](./docs/CUSTOMER_DISPLAY_WEBSOCKET
 | `/orders/:id/items` | POST | Add items to order | `create_order` |
 | `/menu/categories` | CRUD | Category management | `manage_menu` |
 | `/menu/items` | CRUD | Item management | `manage_menu` |
+| `/menu/discount-campaigns` | GET/POST/PATCH | Timed menu-item discount campaigns | `manage_menu` |
 | `/menu/option-presets` | CRUD | Variant and modifier preset management | `manage_menu` |
 | `/menu/modifier-groups/:id/apply-option-preset` | POST | Bind a preset to one modifier group | `manage_menu` |
 | `/settings` | GET/PUT | System settings | Read: public / Write: auth |

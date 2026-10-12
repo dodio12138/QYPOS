@@ -1,5 +1,6 @@
 // Auto-generated route module: orders
 import crypto from "node:crypto";
+import { activeMenuDiscount } from "../services/menu-discounts.js";
 
 export default function register({
   app,
@@ -292,10 +293,14 @@ app.patch("/orders/:id", async (request, reply) => {
       error.statusCode = 404;
       throw error;
     }
+    const promotion = await activeMenuDiscount(query, variant.item_id);
     const item = await one(
-      `INSERT INTO order_items (order_id, item_id, variant_id, name_i18n, variant_name_i18n, quantity, unit_price, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, '')) RETURNING *`,
-      [request.params.id, variant.item_id, variant.id, variant.item_name_i18n, variant.name_i18n, body.add_item.quantity ?? 1, variant.price, body.add_item.notes]
+      `INSERT INTO order_items (order_id, item_id, variant_id, name_i18n, variant_name_i18n,
+         quantity, unit_price, notes, promotion_id, promotion_name_i18n, promotion_discount_rate)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, ''), $9, $10, $11) RETURNING *`,
+      [request.params.id, variant.item_id, variant.id, variant.item_name_i18n, variant.name_i18n,
+       body.add_item.quantity ?? 1, variant.price, body.add_item.notes,
+       promotion?.id ?? null, promotion?.name_i18n ?? null, promotion?.discount_rate ?? null]
     );
     for (const modifierId of body.add_item.modifier_ids ?? []) {
       const modifier = await one(
@@ -618,8 +623,10 @@ app.post("/orders/:id/split", async (request, reply) => {
           await client.query("UPDATE order_items SET quantity = quantity - $2 WHERE id = $1", [si.id, splitQty]);
           // create partial item in sub-order
           const newItemRes = await client.query(
-            `INSERT INTO order_items (order_id, item_id, variant_id, name_i18n, variant_name_i18n, unit_price, quantity, notes, status, kitchen_printed_at)
-             SELECT $1, item_id, variant_id, name_i18n, variant_name_i18n, unit_price, $2, notes, status, kitchen_printed_at
+            `INSERT INTO order_items (order_id, item_id, variant_id, name_i18n, variant_name_i18n, unit_price, quantity,
+               notes, status, kitchen_printed_at, promotion_id, promotion_name_i18n, promotion_discount_rate)
+             SELECT $1, item_id, variant_id, name_i18n, variant_name_i18n, unit_price, $2,
+               notes, status, kitchen_printed_at, promotion_id, promotion_name_i18n, promotion_discount_rate
              FROM order_items WHERE id = $3 RETURNING id`,
             [subId, splitQty, si.id]
           );

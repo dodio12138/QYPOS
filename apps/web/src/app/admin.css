@@ -5378,6 +5378,59 @@ button.action-copy:disabled {
 .order-lottery-record > div:first-child { display: grid; gap: 2px; }
 .order-lottery-record > div:first-child span { color: var(--muted); font-size: 12px; }
 .order-lottery-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--muted); font-size: 12px; }
+
+/* Menu discount campaigns */
+.menu-discount-view { display: grid; gap: 14px; }
+.menu-discount-form-panel { min-width: 0; }
+.menu-discount-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.menu-discount-form > .settings-actions { grid-area: auto; }
+.menu-discount-fields { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #f8fafc; }
+.menu-discount-fields label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.menu-discount-fields input { min-height: 40px; border-width: 1.5px; }
+.menu-discount-fields small { color: var(--muted); font-weight: 500; line-height: 1.35; }
+.menu-discount-cancel, .menu-discount-new, .menu-discount-enabled { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink); font-size: 13px; font-weight: 700; }
+.menu-discount-enabled { min-height: 40px; border-color: #f5c58b; background: #fff8ed; color: #9a4d00; }
+.menu-discount-enabled.is-enabled { border-color: #86efac; background: #f0fdf4; color: #15803d; }
+.menu-discount-schedule { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #f8fafc; }
+.menu-discount-schedule > div:first-child { display: flex; align-items: baseline; gap: 8px; }
+.menu-discount-schedule strong { color: var(--ink); font-size: 14px; }
+.menu-discount-schedule span { color: var(--muted); font-size: 12px; }
+.menu-discount-items { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #f8fafc; }
+.menu-discount-items .panel-title { align-items: center; margin: 0; }
+.menu-discount-items .panel-title > div { display: grid; gap: 2px; }
+.menu-discount-items h3 { margin: 0; color: var(--ink); font-size: 14px; }
+.menu-discount-items .panel-title span { color: var(--muted); font-size: 12px; }
+.menu-discount-search { display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--muted); }
+.menu-discount-search input { width: 180px; min-width: 0; border: 0; outline: 0; color: var(--ink); background: transparent; }
+.menu-discount-item-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 8px; max-height: 340px; overflow: auto; padding-right: 2px; }
+.menu-discount-item { display: flex; align-items: flex-start; gap: 9px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; cursor: pointer; }
+.menu-discount-item:hover, .menu-discount-item.selected { border-color: var(--accent); background: var(--lavender); }
+.menu-discount-item input { width: 16px; height: 16px; margin-top: 2px; accent-color: var(--accent); }
+.menu-discount-item span { display: grid; gap: 3px; min-width: 0; }
+.menu-discount-item strong { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.menu-discount-item small { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.menu-discount-hint { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.menu-discount-overlap { margin: 0; padding: 10px 12px; border: 1px solid #e6b66b; border-radius: 8px; background: #fff7e8; color: #7d480b; font-size: 13px; line-height: 1.5; }
+.menu-discount-campaign-list { display: grid; gap: 8px; }
+.menu-discount-campaign { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #f8fafc; }
+.menu-discount-campaign.running { border-left: 5px solid var(--accent); background: #fff7f7; }
+.menu-discount-campaign.paused, .menu-discount-campaign.ended { opacity: 0.76; }
+.menu-discount-campaign-summary { display: grid; gap: 4px; min-width: 0; }
+.menu-discount-campaign-summary > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.menu-discount-campaign-summary strong { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.menu-discount-campaign-summary span, .menu-discount-campaign-summary small { color: var(--muted); font-size: 12px; }
+.menu-discount-status { flex: 0 0 auto; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-style: normal; font-weight: 800; }
+.menu-discount-status.running { background: #fef2f2; color: var(--accent-strong); }
+.menu-discount-status.upcoming { background: #eff6ff; color: #1d4ed8; }
+.menu-discount-status.paused { background: #fff7ed; color: #c2410c; }
+.menu-discount-status.ended { background: #f1f5f9; color: #64748b; }
+.menu-discount-campaign .settings-actions { grid-area: auto; flex: 0 0 auto; padding: 0; border: 0; background: transparent; }
+@media (max-width: 720px) {
+  .menu-discount-items .panel-title, .menu-discount-campaign { align-items: flex-start; flex-wrap: wrap; }
+  .menu-discount-search { width: 100%; }
+  .menu-discount-search input { width: 100%; }
+  .menu-discount-campaign .settings-actions { width: 100%; }
+}
 @media (max-width: 900px) {
   .lottery-admin-view { grid-template-columns: minmax(0, 1fr); }
 }
