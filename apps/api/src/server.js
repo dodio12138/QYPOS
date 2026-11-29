@@ -252,6 +252,13 @@ export async function ensureSchema() {
   )`);
   await pool.query("CREATE INDEX IF NOT EXISTS reservation_inbox_date_time_idx ON reservation_inbox(reservation_date, reservation_time)");
   await pool.query("CREATE INDEX IF NOT EXISTS reservation_inbox_status_idx ON reservation_inbox(status, reservation_date, reservation_time)");
+  // Backfill from historical timestamps before setting a default, otherwise every
+  // existing reservation would look freshly received and replay as an alert.
+  await pool.query("ALTER TABLE reservation_inbox ADD COLUMN IF NOT EXISTS received_at TIMESTAMPTZ");
+  await pool.query("UPDATE reservation_inbox SET received_at = LEAST(website_created_at, last_synced_at) WHERE received_at IS NULL");
+  await pool.query("ALTER TABLE reservation_inbox ALTER COLUMN received_at SET DEFAULT now()");
+  await pool.query("ALTER TABLE reservation_inbox ALTER COLUMN received_at SET NOT NULL");
+  await pool.query("CREATE INDEX IF NOT EXISTS reservation_inbox_received_at_idx ON reservation_inbox(received_at DESC)");
   await pool.query(`CREATE TABLE IF NOT EXISTS reservation_sync_state (
     connector_id TEXT PRIMARY KEY,
     last_cursor TEXT,
@@ -870,6 +877,7 @@ export async function recalculateOrder(orderId, overrides = {}) {
          discount = $7, promotion_discount = $8,
          service_charge_rate = COALESCE($9, service_charge_rate),
          service_charge_exempt = COALESCE($10, service_charge_exempt),
+         tax_breakdown = $11::jsonb,
          updated_at = now()
      WHERE id = $1
      RETURNING *`,
@@ -883,7 +891,8 @@ export async function recalculateOrder(orderId, overrides = {}) {
       totals.discount,
       totals.promotionDiscount,
       overrides.service_charge_rate ?? null,
-      overrides.service_charge_exempt ?? null
+      overrides.service_charge_exempt ?? null,
+      JSON.stringify(totals.taxBreakdown)
     ]
   );
   emit("order.updated", updated);

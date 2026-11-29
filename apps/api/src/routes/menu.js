@@ -1,4 +1,12 @@
 // Auto-generated route module: menu
+import { VAT_CLASSES } from "@qypos/shared";
+
+// undefined/null = leave unchanged; items may also be reset to "inherit" (follow the category).
+export function validVatClass(value, { allowInherit = false } = {}) {
+  if (value === undefined || value === null) return true;
+  if (allowInherit && value === "inherit") return true;
+  return VAT_CLASSES.includes(value);
+}
 
 export default function register({
   app,
@@ -454,9 +462,13 @@ app.get("/menu", async () => {
 app.post("/menu/categories", async (request, reply) => {
   if (!await requirePermission(request, reply, "manage_menu")) return;
   const body = request.body ?? {};
+  if (!validVatClass(body.vat_class)) {
+    reply.code(400);
+    return { error: "vat_class must be standard, cold_food or zero" };
+  }
   const category = await one(
-    "INSERT INTO menu_categories (name_i18n, sort_order, active) VALUES ($1, $2, COALESCE($3, true)) RETURNING *",
-    [body.name_i18n, body.sort_order ?? 0, body.active]
+    "INSERT INTO menu_categories (name_i18n, sort_order, active, vat_class) VALUES ($1, $2, COALESCE($3, true), COALESCE($4, 'standard')) RETURNING *",
+    [body.name_i18n, body.sort_order ?? 0, body.active, body.vat_class ?? null]
   );
   await auditLog(request, "menu.category.create", "menu_category", category.id, { name_i18n: category.name_i18n });
   return category;
@@ -465,13 +477,18 @@ app.post("/menu/categories", async (request, reply) => {
 app.patch("/menu/categories/:id", async (request, reply) => {
   if (!await requirePermission(request, reply, "manage_menu")) return;
   const body = request.body ?? {};
+  if (!validVatClass(body.vat_class)) {
+    reply.code(400);
+    return { error: "vat_class must be standard, cold_food or zero" };
+  }
   const category = await one(
     `UPDATE menu_categories SET
       name_i18n = COALESCE($2, name_i18n),
       sort_order = COALESCE($3, sort_order),
-      active = COALESCE($4, active)
+      active = COALESCE($4, active),
+      vat_class = COALESCE($5, vat_class)
      WHERE id = $1 RETURNING *`,
-    [request.params.id, body.name_i18n, body.sort_order, body.active]
+    [request.params.id, body.name_i18n, body.sort_order, body.active, body.vat_class ?? null]
   );
   if (!category) {
     reply.code(404);
@@ -506,11 +523,16 @@ app.delete("/menu/categories/:id/destroy", async (request, reply) => {
 app.post("/menu/items", async (request, reply) => {
   if (!await requirePermission(request, reply, "manage_menu")) return;
   const body = request.body ?? {};
+  if (!validVatClass(body.vat_class, { allowInherit: true })) {
+    reply.code(400);
+    return { error: "vat_class must be inherit, standard, cold_food or zero" };
+  }
   const item = await one(
-    `INSERT INTO menu_items (category_id, name_i18n, description_i18n, image_url, kitchen_group, active, sort_order)
-     VALUES ($1, $2, COALESCE($3, '{}'::jsonb), $4, COALESCE($5, 'kitchen'), COALESCE($6, true), COALESCE($7, 0))
+    `INSERT INTO menu_items (category_id, name_i18n, description_i18n, image_url, kitchen_group, active, sort_order, vat_class)
+     VALUES ($1, $2, COALESCE($3, '{}'::jsonb), $4, COALESCE($5, 'kitchen'), COALESCE($6, true), COALESCE($7, 0), $8)
      RETURNING *`,
-    [body.category_id, body.name_i18n, body.description_i18n, body.image_url, body.kitchen_group, body.active, body.sort_order]
+    [body.category_id, body.name_i18n, body.description_i18n, body.image_url, body.kitchen_group, body.active, body.sort_order,
+      body.vat_class && body.vat_class !== "inherit" ? body.vat_class : null]
   );
   for (const variant of body.variants ?? []) {
     await query(
@@ -544,9 +566,9 @@ app.post("/menu/items/:id/copy", async (request, reply) => {
   try {
     await client.query("BEGIN");
     const itemResult = await client.query(
-      `INSERT INTO menu_items (category_id, name_i18n, description_i18n, image_url, kitchen_group, active, sort_order, variant_preset_id, modifier_preset_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [source.category_id, suffixedName, source.description_i18n, source.image_url, source.kitchen_group, source.active, source.sort_order, source.variant_preset_id, source.modifier_preset_id]
+      `INSERT INTO menu_items (category_id, name_i18n, description_i18n, image_url, kitchen_group, active, sort_order, variant_preset_id, modifier_preset_id, vat_class)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      [source.category_id, suffixedName, source.description_i18n, source.image_url, source.kitchen_group, source.active, source.sort_order, source.variant_preset_id, source.modifier_preset_id, source.vat_class ?? null]
     );
     const item = itemResult.rows[0];
     for (const variant of variants) {
@@ -587,6 +609,10 @@ app.patch("/menu/items/:id", async (request, reply) => {
     reply.code(403);
     return { error: "Only menu availability can be changed with this account" };
   }
+  if (!validVatClass(body.vat_class, { allowInherit: true })) {
+    reply.code(400);
+    return { error: "vat_class must be inherit, standard, cold_food or zero" };
+  }
   const item = await one(
     `UPDATE menu_items SET
       category_id = COALESCE($2, category_id),
@@ -596,9 +622,11 @@ app.patch("/menu/items/:id", async (request, reply) => {
       kitchen_group = COALESCE($6, kitchen_group),
       active = COALESCE($7, active),
       sort_order = COALESCE($8::integer, sort_order),
+      vat_class = CASE WHEN $9::text IS NULL THEN vat_class WHEN $9::text = 'inherit' THEN NULL ELSE $9::text END,
       updated_at = now()
      WHERE id = $1 RETURNING *`,
-    [request.params.id, body.category_id, body.name_i18n, body.description_i18n, body.image_url, body.kitchen_group, body.active, body.sort_order]
+    [request.params.id, body.category_id, body.name_i18n, body.description_i18n, body.image_url, body.kitchen_group, body.active, body.sort_order,
+      body.vat_class ?? null]
   );
   await auditLog(request, "menu.item.update", "menu_item", item?.id ?? request.params.id, body);
   return item;

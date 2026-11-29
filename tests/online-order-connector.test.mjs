@@ -105,6 +105,79 @@ test("connector refreshes an updated order without sending a second ACK", async 
   assert.equal(calls.some((call) => call.url.endsWith("/ack")), false);
 });
 
+test("connector imports a Refunded update, advances the cursor, and never ACKs it", async () => {
+  const calls = [];
+  const detail = {
+    externalOrderId: "website-order-1", reference: "GN-1", paymentStatus: "Refunded", fulfilmentStatus: "new",
+    currency: "GBP", totalMinor: 100, customer: { name: "Customer" }, items: [], createdAt: "2026-08-22T12:00:00.000Z"
+  };
+  const connector = new OnlineOrderConnector({
+    baseUrl: "https://example.test", syncSecret: "sync-secret", importSecret: "import-secret",
+    connectorId: "restaurant-pos-1", cursor: "125", localApiUrl: "http://api:4000", reconnectMinMs: 1, reconnectMaxMs: 2
+  }, {
+    fetchImpl: async (url, options = {}) => {
+      calls.push({ url, options });
+      return { ok: true, status: 200, async json() { return url.includes("/internal/") ? { ok: true, skipped: false } : detail; } };
+    },
+    logger: { info() {}, error() {}, warn() {} }
+  });
+
+  await connector.handleEvent({ event: "order.available", id: "126", data: JSON.stringify({ orderId: "website-order-1" }) });
+
+  assert.equal(connector.cursor, "126");
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].url, /\/internal\/online-orders\/import$/);
+  assert.match(calls[1].options.body, /"cursor":"126"/);
+  assert.equal(calls.some((call) => call.url.endsWith("/ack")), false);
+});
+
+test("connector keeps its cursor when saving a refund fails so it retries", async () => {
+  const detail = { externalOrderId: "website-order-1", paymentStatus: "Refunded" };
+  const connector = new OnlineOrderConnector({
+    baseUrl: "https://example.test", syncSecret: "sync-secret", importSecret: "import-secret",
+    connectorId: "restaurant-pos-1", cursor: "125", localApiUrl: "http://api:4000", reconnectMinMs: 1, reconnectMaxMs: 2
+  }, {
+    fetchImpl: async (url) => (url.includes("/internal/")
+      ? { ok: false, status: 500, async json() { return {}; } }
+      : { ok: true, status: 200, async json() { return detail; } }),
+    logger: { info() {}, error() {}, warn() {} }
+  });
+
+  await assert.rejects(connector.handleEvent({ event: "order.updated", id: "126", data: JSON.stringify({ orderId: "website-order-1" }) }));
+  assert.equal(connector.cursor, "125");
+});
+
+test("connector still stops on unexpected unpaid payment states", async () => {
+  const connector = new OnlineOrderConnector({
+    baseUrl: "https://example.test", syncSecret: "s", importSecret: "i", connectorId: "c", cursor: "1", localApiUrl: "http://api:4000"
+  }, {
+    fetchImpl: async () => ({ ok: true, status: 200, async json() { return { paymentStatus: "Pending" }; } }),
+    logger: { info() {}, error() {}, warn() {} }
+  });
+  await assert.rejects(connector.handleEvent({ event: "order.updated", id: "2", data: JSON.stringify({ orderId: "o" }) }), /not Captured/);
+  assert.equal(connector.cursor, "1");
+});
+
+test("kitchen tickets cannot be printed for non-Captured online orders", async () => {
+  const handlers = new Map();
+  const app = { get(path, h) { handlers.set(`GET ${path}`, h); }, post(path, h) { handlers.set(`POST ${path}`, h); }, patch(path, h) { handlers.set(`PATCH ${path}`, h); } };
+  let printerLookups = 0;
+  registerOnlineOrders({
+    app,
+    pool: { async query(sql) {
+      if (sql.includes("FROM online_order_inbox WHERE id")) return { rows: [{ id: "inbox-1", external_order_id: "o", payment_status: "Refunded", total_minor: 100, customer_payload: {} }] };
+      return { rows: [] };
+    } },
+    redis: {}, requirePermission: async () => true, query: async () => [], emit() {},
+    getSettings: async () => { printerLookups += 1; return {}; }, selectPrinter: () => ({}), isValidPrinter: () => true, auditLog: async () => {}
+  });
+  let code;
+  const result = await handlers.get("POST /online-orders/:id/print-kitchen")({ params: { id: "inbox-1" } }, { code(value) { code = value; } });
+  assert.equal(code, 409);
+  assert.match(result.error, /Captured/);
+  assert.equal(printerLookups, 0);
+});
+
 test("website fulfilment update signs the exact PATCH body and follows the forward path", async () => {
   const calls = [];
   const timestamp = 1789300000;

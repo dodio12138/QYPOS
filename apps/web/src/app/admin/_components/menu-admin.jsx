@@ -8,6 +8,17 @@ import { api, labelOf } from "../../../lib/api";
 const MENU_ITEMS_PAGE_SIZE = 12;
 const NOTE_PRESETS_PAGE_SIZE = 8;
 
+const VAT_CLASS_OPTIONS = [
+  { value: "standard", zh: "热食 / 标准税率", en: "Hot food / standard rate" },
+  { value: "cold_food", zh: "冷食（外带 0%）", en: "Cold food (0% takeaway)" },
+  { value: "zero", zh: "始终 0%", en: "Always 0%" }
+];
+
+function vatClassLabel(value, language) {
+  const option = VAT_CLASS_OPTIONS.find((item) => item.value === (value || "standard")) || VAT_CLASS_OPTIONS[0];
+  return language === "zh" ? option.zh : option.en;
+}
+
 export function MenuAvailabilityAdmin({ menu, locale, currency, onSaved, onNotify }) {
   const [selectedCatId, setSelectedCatId] = useState("all");
   const [busyItemId, setBusyItemId] = useState(null);
@@ -666,7 +677,8 @@ function CategoryEditor({ category, locale, onSaved }) {
     zh: labelOf(category.name_i18n, "zh-CN"),
     en: labelOf(category.name_i18n, "en-GB"),
     sort_order: category.sort_order ?? 0,
-    active: category.active
+    active: category.active,
+    vat_class: category.vat_class || "standard"
   });
 
   const save = useCallback(async (overrides = {}, refresh = true) => {
@@ -677,7 +689,8 @@ function CategoryEditor({ category, locale, onSaved }) {
       body: JSON.stringify({
         name_i18n: { "zh-CN": data.zh, "en-GB": data.en || data.zh },
         sort_order: Number(data.sort_order),
-        active: data.active
+        active: data.active,
+        vat_class: data.vat_class
       })
     });
     if (refresh) await onSaved();
@@ -689,6 +702,9 @@ function CategoryEditor({ category, locale, onSaved }) {
       <label>{t(locale, "中文", "Chinese")}<input value={draft.zh} onChange={(e) => setDraft({ ...draft, zh: e.target.value })} onBlur={() => save({ zh: draft.zh })} /></label>
       <label>English<input value={draft.en} onChange={(e) => setDraft({ ...draft, en: e.target.value })} onBlur={() => save({ en: draft.en })} /></label>
       <label>{t(locale, "排序", "Sort")}<input type="number" value={draft.sort_order} onChange={(e) => setDraft({ ...draft, sort_order: e.target.value })} onBlur={() => save({ sort_order: draft.sort_order })} /></label>
+      <label title={t(locale, "外带冷食按 0% VAT；堂食始终按标准税率。修改只影响之后新加的菜，已下单的不变。", "Cold takeaway food is zero-rated; eat-in is always standard rate. Changes apply only to items added afterwards.")}>{t(locale, "VAT 类别", "VAT class")}<select value={draft.vat_class} onChange={(e) => save({ vat_class: e.target.value })}>
+        {VAT_CLASS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{t(locale, option.zh, option.en)}</option>)}
+      </select></label>
       <label className="checkbox"><input type="checkbox" checked={draft.active} onChange={(e) => { const v = e.target.checked; setDraft({ ...draft, active: v }); save({ active: v }); }} />{t(locale, "启用", "Enabled")}</label>
     </div>
   );
@@ -1091,7 +1107,8 @@ function MenuItemEditor({ item, categories, optionPresets, locale, currency, onS
     category_id: item.category_id,
     kitchen_group: item.kitchen_group,
     sort_order: item.sort_order ?? 0,
-    active: item.active
+    active: item.active,
+    vat_class: item.vat_class || "inherit"
   });
   const [variantDraft, setVariantDraft] = useState({ zh: "", en: "", price: "0" });
   const [groupDraft, setGroupDraft] = useState({ zh: t(locale, "加料", "Extras"), en: "Extras", min: 0, max: 1 });
@@ -1106,7 +1123,8 @@ function MenuItemEditor({ item, categories, optionPresets, locale, currency, onS
         name_i18n: { "zh-CN": data.zh, "en-GB": data.en || data.zh },
         kitchen_group: data.kitchen_group,
         sort_order: Number(data.sort_order),
-        active: data.active
+        active: data.active,
+        vat_class: data.vat_class
       })
     });
     await onSaved();
@@ -1170,6 +1188,10 @@ function MenuItemEditor({ item, categories, optionPresets, locale, currency, onS
         </select></label>
         <label>{t(locale, "厨房分组", "Kitchen group")}<input value={draft.kitchen_group} onChange={(e) => setDraft({ ...draft, kitchen_group: e.target.value })} onBlur={() => autoSave("kitchen_group", draft.kitchen_group)} /></label>
         <label>{t(locale, "排序", "Sort")}<input type="number" value={draft.sort_order} onChange={(e) => setDraft({ ...draft, sort_order: e.target.value })} onBlur={() => autoSave("sort_order", draft.sort_order)} /></label>
+        <label title={t(locale, "外带冷食按 0% VAT；堂食始终按标准税率。修改只影响之后新加的菜，已下单的不变。", "Cold takeaway food is zero-rated; eat-in is always standard rate. Changes apply only to items added afterwards.")}>{t(locale, "VAT 类别", "VAT class")}<select value={draft.vat_class} onChange={(e) => saveItem({ vat_class: e.target.value })}>
+          <option value="inherit">{t(locale, `跟随分类（${vatClassLabel(categories.find((category) => category.id === draft.category_id)?.vat_class, "zh")}）`, `Follow category (${vatClassLabel(categories.find((category) => category.id === draft.category_id)?.vat_class, "en")})`)}</option>
+          {VAT_CLASS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{t(locale, option.zh, option.en)}</option>)}
+        </select></label>
         <label className="checkbox"><input type="checkbox" checked={draft.active} onChange={(e) => { const v = e.target.checked; setDraft({ ...draft, active: v }); saveItem({ active: v }); }} />{t(locale, "上架", "Active")}</label>
         <button className="action-toggle" type="button" onClick={onToggleActive} disabled={Boolean(itemAction)}>
           <Power size={16} /><span>{itemAction === "toggle" ? t(locale, "处理中…", "Working…") : item.active ? t(locale, "停用产品", "Disable item") : t(locale, "启用产品", "Enable item")}</span>

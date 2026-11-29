@@ -318,6 +318,10 @@ export default function register({ app, pool, redis, requirePermission, query, e
       reply.code(404);
       return { error: "Online order not found" };
     }
+    if (onlineOrder.payment_status !== "Captured") {
+      reply.code(409);
+      return { error: "Only Captured online orders can print kitchen tickets" };
+    }
     const settings = await getSettings();
     const printer = selectPrinter(settings, "kitchen");
     if (!printer || !isValidPrinter(printer)) {
@@ -371,6 +375,16 @@ export default function register({ app, pool, redis, requirePermission, query, e
         await client.query("BEGIN");
         const result = await saveOnlineOrderInbox({ client, payload: order, connectorId, cursor });
         await client.query("COMMIT");
+        if (result.refund) {
+          if (result.inbox) emit("online_order.updated", publicInboxOrder(result.inbox));
+          return {
+            ok: true,
+            id: result.inbox?.id || null,
+            external_order_id: result.refund.externalOrderId,
+            payment_status: result.refund.paymentStatus,
+            skipped: result.skipped
+          };
+        }
         emit(result.inbox.inserted ? "online_order.received" : "online_order.updated", eventOrderSummary(result));
         return { ok: true, id: result.inbox.id, external_order_id: result.inbox.external_order_id, item_count: result.itemCount };
       } catch (error) {

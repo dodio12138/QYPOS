@@ -55,7 +55,8 @@ function publicReservation(row, { detail = false } = {}) {
     website_created_at: row.website_created_at,
     website_updated_at: row.website_updated_at,
     source: row.source,
-    last_synced_at: row.last_synced_at
+    last_synced_at: row.last_synced_at,
+    received_at: row.received_at
   };
   if (detail) {
     result.customer_phone = row.customer_phone;
@@ -93,22 +94,34 @@ function testAlertReservation() {
   };
 }
 
+// Alert catch-up only recovers reservations first received recently. Keying on
+// received_at (never bumped by re-sync) instead of last_synced_at stops every
+// historical reservation from replaying after an update or connector restart.
+export const RESERVATION_ALERT_CATCH_UP_SQL = `SELECT id, external_reservation_id, website_reference, status, reservation_date::text AS reservation_date,
+        to_char(reservation_time, 'HH24:MI') AS reservation_time, party_size,
+        customer_name, website_created_at, website_updated_at, source, last_synced_at, received_at
+ FROM reservation_inbox
+ WHERE status IN ('confirmed', 'requested')
+   AND received_at >= now() - interval '12 hours'
+   AND reservation_date >= CURRENT_DATE - 1
+ ORDER BY received_at DESC, id DESC
+ LIMIT $1`;
+
+async function listReservationAlerts(pool, request) {
+  const { limit } = limitOffset(request);
+  const result = await pool.query(RESERVATION_ALERT_CATCH_UP_SQL, [limit]);
+  return { items: result.rows.map(publicReservation), limit };
+}
+
 export default function register({ app, pool, redis, requirePermission, emit }) {
   app.get("/reservations/alerts", async (request, reply) => {
     if (!await requirePermission(request, reply, "manage_orders")) return;
-    const { limit } = limitOffset(request);
-    const result = await pool.query(
-      `SELECT id, external_reservation_id, website_reference, status, reservation_date::text AS reservation_date,
-              to_char(reservation_time, 'HH24:MI') AS reservation_time, party_size,
-              customer_name, website_created_at, website_updated_at, source, last_synced_at
-       FROM reservation_inbox
-       WHERE status IN ('confirmed', 'requested')
-         AND last_synced_at >= now() - interval '24 hours'
-       ORDER BY last_synced_at DESC, id DESC
-       LIMIT $1`,
-      [limit]
-    );
-    return { items: result.rows.map(publicReservation), limit };
+    return listReservationAlerts(pool, request);
+  });
+
+  app.get("/ops/reservations/alerts", async (request, reply) => {
+    if (!await requirePermission(request, reply, "manage_ops")) return;
+    return listReservationAlerts(pool, request);
   });
 
   app.get("/reservations/:id", async (request, reply) => {
@@ -162,7 +175,7 @@ export default function register({ app, pool, redis, requirePermission, emit }) 
         `SELECT id, external_reservation_id, website_reference, status, reservation_date::text AS reservation_date,
                 to_char(reservation_time, 'HH24:MI') AS reservation_time, party_size,
                 customer_name,
-                website_created_at, website_updated_at, source, last_synced_at
+                website_created_at, website_updated_at, source, last_synced_at, received_at
          FROM reservation_inbox ${where} ORDER BY ${orderBy} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
         listValues
       ),

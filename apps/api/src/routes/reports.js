@@ -538,6 +538,7 @@ async function buildAccountingExport(from, to) {
        o.tax,
        o.service_charge,
        o.total,
+       o.tax_breakdown,
        o.discount_reason,
        o.notes,
        COALESCE(items.items_sold, 0)::integer AS items_sold,
@@ -594,7 +595,7 @@ async function buildAccountingExport(from, to) {
   const websiteOrderRows = await query(
     `WITH website_orders AS (
        SELECT o.id, o.external_order_id, o.external_reference, o.payment_status, o.currency, o.total_minor,
-         o.received_at,
+         o.received_at, o.tax_breakdown,
          CASE
            WHEN (o.raw_payload->>'createdAt') ~ '^\\d{4}-\\d{2}-\\d{2}T'
              THEN (o.raw_payload->>'createdAt')::timestamptz
@@ -604,7 +605,7 @@ async function buildAccountingExport(from, to) {
        WHERE o.payment_status = 'Captured'
      )
      SELECT w.external_order_id, w.external_reference, w.payment_status, w.currency, w.total_minor,
-       w.source_created_at, w.received_at,
+       w.source_created_at, w.received_at, w.tax_breakdown,
        COALESCE(SUM(i.quantity), 0)::integer AS items_sold
      FROM website_orders w
      LEFT JOIN online_order_inbox_items i ON i.inbox_order_id = w.id
@@ -612,7 +613,7 @@ async function buildAccountingExport(from, to) {
        AND ((w.source_created_at AT TIME ZONE 'Europe/London')::date <= $2::date)
        AND w.currency = $3
      GROUP BY w.id, w.external_order_id, w.external_reference, w.payment_status, w.currency,
-       w.total_minor, w.source_created_at, w.received_at
+       w.total_minor, w.source_created_at, w.received_at, w.tax_breakdown
      ORDER BY w.source_created_at, w.external_reference`,
     [...params, String(settings.currency || "GBP").toUpperCase()]
   );
