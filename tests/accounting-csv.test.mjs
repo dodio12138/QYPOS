@@ -127,3 +127,12 @@ test("serializes numeric cells as numbers and protects spreadsheet formulas", ()
 
   assert.equal(csv, "\uFEFF\"label\",\"amount\"\r\n\"' =SUM(A1:A2)\",12.34");
 });
+
+test("VAT split separates zero-rated sales and treats historical orders as standard-rated", async () => {
+  const { vatSplit } = await import("../apps/api/src/services/accounting-csv.js");
+  assert.deepEqual(vatSplit({ net_sales: "10.00", tax: "2.00", tax_breakdown: null }), { standardNet: 10, standardTax: 2, zeroNet: 0 });
+  assert.deepEqual(vatSplit({
+    net_sales: 16, tax: 2,
+    tax_breakdown: [{ rate: 0.2, gross: 12, net: 10, tax: 2 }, { rate: 0, gross: 6, net: 6, tax: 0 }]
+  }), { standardNet: 10, standardTax: 2, zeroNet: 6 });
+});

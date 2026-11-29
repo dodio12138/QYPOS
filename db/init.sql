@@ -140,7 +140,8 @@ CREATE TABLE menu_categories (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name_i18n JSONB NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
-  active BOOLEAN NOT NULL DEFAULT true
+  active BOOLEAN NOT NULL DEFAULT true,
+  vat_class TEXT NOT NULL DEFAULT 'standard' CHECK (vat_class IN ('standard', 'cold_food', 'zero'))
 );
 
 CREATE TABLE menu_items (
@@ -151,6 +152,7 @@ CREATE TABLE menu_items (
   image_url TEXT,
   kitchen_group TEXT NOT NULL DEFAULT 'kitchen',
   active BOOLEAN NOT NULL DEFAULT true,
+  vat_class TEXT CHECK (vat_class IS NULL OR vat_class IN ('standard', 'cold_food', 'zero')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -243,6 +245,7 @@ CREATE TABLE orders (
   total NUMERIC(10,2) NOT NULL DEFAULT 0,
   service_charge_rate NUMERIC(8,4),
   service_charge_exempt BOOLEAN NOT NULL DEFAULT false,
+  tax_breakdown JSONB,
   parent_order_id UUID,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -271,6 +274,8 @@ CREATE TABLE order_items (
   notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'ordered',
   kitchen_printed_at TIMESTAMPTZ,
+  vat_class TEXT,
+  vat_rate NUMERIC(8,4),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -308,7 +313,8 @@ CREATE TABLE online_order_inbox (
   status TEXT NOT NULL DEFAULT 'received',
   last_error TEXT,
   received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  tax_breakdown JSONB
 );
 
 CREATE INDEX online_order_inbox_received_idx ON online_order_inbox(received_at DESC);
@@ -325,7 +331,9 @@ CREATE TABLE online_order_inbox_items (
   option_label_zh TEXT,
   quantity INTEGER NOT NULL,
   unit_price_minor INTEGER NOT NULL,
-  line_total_minor INTEGER NOT NULL
+  line_total_minor INTEGER NOT NULL,
+  vat_class TEXT,
+  vat_rate NUMERIC(8,4)
 );
 
 CREATE INDEX online_order_inbox_items_order_idx ON online_order_inbox_items(inbox_order_id);
@@ -353,9 +361,11 @@ CREATE TABLE reservation_inbox (
   website_updated_at TIMESTAMPTZ NOT NULL,
   source TEXT NOT NULL DEFAULT 'qyltpweb',
   raw_payload JSONB NOT NULL,
-  last_synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  last_synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE INDEX reservation_inbox_received_at_idx ON reservation_inbox(received_at DESC);
 CREATE INDEX reservation_inbox_date_time_idx ON reservation_inbox(reservation_date, reservation_time);
 CREATE INDEX reservation_inbox_status_idx ON reservation_inbox(status, reservation_date, reservation_time);
 

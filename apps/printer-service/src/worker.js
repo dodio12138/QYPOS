@@ -282,6 +282,7 @@ function buildReceiptDoc({ order, items, payments, settings, table }) {
       doc.push(T(`  + ${group.zh ? `${group.zh}: ` : ""}${m.zh}${m.en ? ` / ${m.en}` : ""}  ${priceText}`));
     }
     if (item.notes) doc.push(T(`  ※ 备注 Notes: ${item.notes}`));
+    if (item.vat_rate != null && Number(item.vat_rate) === 0) doc.push(T("  Z  零税率 VAT 0%"));
   }
   doc.push(R());
   const subtotal = Number(order.subtotal ?? 0);
@@ -292,13 +293,27 @@ function buildReceiptDoc({ order, items, payments, settings, table }) {
   if (promotionDiscount > 0) doc.push(KV("菜品活动优惠 Promotion", `-${moneyShort(promotionDiscount, currency)}`));
   if (manualDiscount > 0) doc.push(KV("人工优惠 Manual", `-${moneyShort(manualDiscount, currency)}`));
   if (settings.show_tax_on_receipt) {
-    const taxPct = (taxRate * 100).toFixed(taxRate * 100 % 1 ? 1 : 0);
-    const taxLabel = pricesIncludeTax
-      ? `VAT (含 incl. ${taxPct}%)`
-      : `VAT (${taxPct}%)`;
-    doc.push(KV(taxLabel, moneyShort(order.tax ?? 0, currency)));
+    const pct = (rate) => (rate * 100).toFixed(rate * 100 % 1 ? 1 : 0);
+    const breakdown = Array.isArray(order.tax_breakdown) ? order.tax_breakdown : [];
+    const mixedRates = breakdown.length > 1 || breakdown.some((bucket) => Number(bucket.rate) !== taxRate);
+    if (mixedRates) {
+      // One line per VAT rate so customers and HMRC can see the zero-rated share.
+      for (const bucket of breakdown) {
+        const rate = Number(bucket.rate);
+        const code = rate === 0 ? "Z " : "";
+        doc.push(KV(`${code}VAT ${pct(rate)}% ${pricesIncludeTax ? "含 incl." : "on"} ${moneyShort(bucket.gross, currency)}`, moneyShort(bucket.tax ?? 0, currency)));
+      }
+    } else {
+      const taxPct = pct(taxRate);
+      const taxLabel = pricesIncludeTax
+        ? `VAT (含 incl. ${taxPct}%)`
+        : `VAT (${taxPct}%)`;
+      doc.push(KV(taxLabel, moneyShort(order.tax ?? 0, currency)));
+    }
   }
-  if (Number(order.service_charge) > 0 || svcRate > 0) {
+  // Exempt orders (takeaway/delivery by default) carry no service charge, so a
+  // "Service (15%) £0.00" line would only confuse customers.
+  if (Number(order.service_charge) > 0 || (svcRate > 0 && !order.service_charge_exempt)) {
     const svcPct = (svcRate * 100).toFixed(svcRate * 100 % 1 ? 1 : 0);
     doc.push(KV(`服务费 Service (${svcPct}%)`, moneyShort(order.service_charge ?? 0, currency)));
   }

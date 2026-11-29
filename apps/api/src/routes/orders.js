@@ -1,6 +1,7 @@
 // Auto-generated route module: orders
 import crypto from "node:crypto";
 import { activeMenuDiscount } from "../services/menu-discounts.js";
+import { resolveVatRate } from "@qypos/shared";
 
 export default function register({
   app,
@@ -284,8 +285,12 @@ app.patch("/orders/:id", async (request, reply) => {
     }
 
     const variant = await one(
-      `SELECT v.*, i.name_i18n AS item_name_i18n, i.id AS item_id
-       FROM menu_item_variants v JOIN menu_items i ON i.id = v.item_id WHERE v.id = $1`,
+      `SELECT v.*, i.name_i18n AS item_name_i18n, i.id AS item_id,
+              i.vat_class AS item_vat_class, c.vat_class AS category_vat_class
+       FROM menu_item_variants v
+       JOIN menu_items i ON i.id = v.item_id
+       LEFT JOIN menu_categories c ON c.id = i.category_id
+       WHERE v.id = $1`,
       [body.add_item.variant_id]
     );
     if (!variant) {
@@ -294,13 +299,22 @@ app.patch("/orders/:id", async (request, reply) => {
       throw error;
     }
     const promotion = await activeMenuDiscount(query, variant.item_id);
+    // Lock the line's VAT treatment now (like the promotion snapshot) so later
+    // menu changes never rewrite the VAT of orders already taken.
+    const parentOrder = await one("SELECT service_type FROM orders WHERE id = $1", [request.params.id]);
+    const vat = resolveVatRate({
+      itemClass: variant.item_vat_class,
+      categoryClass: variant.category_vat_class,
+      serviceType: parentOrder?.service_type
+    });
     const item = await one(
       `INSERT INTO order_items (order_id, item_id, variant_id, name_i18n, variant_name_i18n,
-         quantity, unit_price, notes, promotion_id, promotion_name_i18n, promotion_discount_rate)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, ''), $9, $10, $11) RETURNING *`,
+         quantity, unit_price, notes, promotion_id, promotion_name_i18n, promotion_discount_rate, vat_class, vat_rate)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, ''), $9, $10, $11, $12, $13) RETURNING *`,
       [request.params.id, variant.item_id, variant.id, variant.item_name_i18n, variant.name_i18n,
        body.add_item.quantity ?? 1, variant.price, body.add_item.notes,
-       promotion?.id ?? null, promotion?.name_i18n ?? null, promotion?.discount_rate ?? null]
+       promotion?.id ?? null, promotion?.name_i18n ?? null, promotion?.discount_rate ?? null,
+       vat.vatClass, vat.vatRate]
     );
     for (const modifierId of body.add_item.modifier_ids ?? []) {
       const modifier = await one(
@@ -503,6 +517,7 @@ app.post("/orders/:id/complimentary", async (request, reply) => {
            discount_reason = $2,
            net_sales = 0,
            tax = 0,
+           tax_breakdown = NULL,
            service_charge = 0,
            total = 0,
            status = 'paid',
@@ -624,9 +639,9 @@ app.post("/orders/:id/split", async (request, reply) => {
           // create partial item in sub-order
           const newItemRes = await client.query(
             `INSERT INTO order_items (order_id, item_id, variant_id, name_i18n, variant_name_i18n, unit_price, quantity,
-               notes, status, kitchen_printed_at, promotion_id, promotion_name_i18n, promotion_discount_rate)
+               notes, status, kitchen_printed_at, promotion_id, promotion_name_i18n, promotion_discount_rate, vat_class, vat_rate)
              SELECT $1, item_id, variant_id, name_i18n, variant_name_i18n, unit_price, $2,
-               notes, status, kitchen_printed_at, promotion_id, promotion_name_i18n, promotion_discount_rate
+               notes, status, kitchen_printed_at, promotion_id, promotion_name_i18n, promotion_discount_rate, vat_class, vat_rate
              FROM order_items WHERE id = $3 RETURNING id`,
             [subId, splitQty, si.id]
           );

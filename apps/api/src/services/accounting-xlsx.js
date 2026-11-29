@@ -154,13 +154,13 @@ function columnWidths(sheetIndex) {
   if (sheetIndex === 1) return [26, 20, 14, 18, 18, 18, 20, 20].map((width) => ({ width }));
   if (sheetIndex === 2) return [
     14, 15, 15, 14, 14, 16,
-    ...Array.from({ length: 13 }, () => 20)
+    ...Array.from({ length: 23 }, () => 20)
   ].map((width) => ({ width }));
-  if (sheetIndex === 4) return [34, 38, 22, 22, 18, 14, 12, 24].map((width) => ({ width }));
+  if (sheetIndex === 4) return [34, 38, 22, 22, 18, 14, 12, 24, 20, 18, 22].map((width) => ({ width }));
   return [
     14, 22, 21, 21, 20, 12, 14, 26, 20,
     ...Array.from({ length: 13 }, () => 18),
-    30, 42
+    30, 42, 20, 20, 20, 16
   ].map((width) => ({ width }));
 }
 

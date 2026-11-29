@@ -7,6 +7,7 @@ const DEFAULT_MONITOR_CLOSE_TIME = "22:05";
 const DEFAULT_MONITOR_TIME_ZONE = "Europe/London";
 const DEFAULT_CLOSED_CHECK_MS = 30000;
 const REQUEST_TIMEOUT_MS = 20000;
+const REFUND_PAYMENT_STATUSES = new Set(["Refunded", "PartiallyRefunded"]);
 
 function clockMinutes(value, field) {
   const match = /^(\d{2}):(\d{2})$/.exec(String(value || ""));
@@ -253,9 +254,12 @@ export class OnlineOrderConnector {
     const detail = await this.requestJson(detailUrl, {
       headers: { Authorization: `Bearer ${this.config.syncSecret}` }
     }, { secret: this.config.syncSecret });
-    if (detail.paymentStatus !== "Captured") throw new Error("online order is not Captured");
+    const refunded = REFUND_PAYMENT_STATUSES.has(detail.paymentStatus);
+    if (detail.paymentStatus !== "Captured" && !refunded) throw new Error(`online order is not Captured (${detail.paymentStatus})`);
+    // Refunds only update the local payment status and advance the cursor atomically on the API side;
+    // if that save fails we throw and retry from the same cursor.
     await this.importLocalOrder(detail, cursor);
-    if (event.event === "order.available") {
+    if (event.event === "order.available" && !refunded) {
       const ackBody = JSON.stringify({ connectorId: this.config.connectorId, cursor });
       const ackUrl = `${this.config.baseUrl}/api/pos/orders/${encodeURIComponent(orderId)}/ack`;
       await this.requestJson(ackUrl, {
@@ -265,7 +269,7 @@ export class OnlineOrderConnector {
       }, { secret: this.config.syncSecret });
     }
     this.cursor = cursor;
-    this.logger.info?.(`online order ${orderId} saved at cursor ${cursor}`);
+    this.logger.info?.(`online order ${orderId} ${refunded ? `marked ${detail.paymentStatus}` : "saved"} at cursor ${cursor}`);
   }
 
   async consumeOnce(signal) {

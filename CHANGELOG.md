@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- feat: Include website orders in the accounting Excel/CSV: the summary adds website revenue, net sales, tax, zero-rated net sales and POS + website totals; the daily summary appends website order, revenue, VAT and combined columns; the order ledger interleaves website orders by time with a new Source column. Website orders lock their VAT on first import by matching dish names to the POS menu (cold takeaway food 0%, unmatched dishes standard-rated) and store `tax_breakdown`; replays reuse the snapshot, and website orders imported earlier are split at the standard rate
+
+- feat: Add UK catering VAT classes: menu categories can be Hot food / standard rate, Cold food (0% takeaway), or Always 0%, with per-item overrides or category inheritance; everything defaults to hot food so existing menus and history are unchanged. Each order line locks its VAT rate when added, orders calculate VAT per rate (order discounts shared pro rata) and store `tax_breakdown`, receipts mark zero-rated lines with Z and list VAT per rate, and accounting CSV/Excel exports append standard-rated net sales, standard-rated tax and zero-rated net sales columns, with historical orders counted as standard-rated
+
+- fix: Receipts for service-charge-exempt orders (takeaway/delivery by default) no longer print a "Service (15%) £0.00" line; orders that actually carry a service charge still show it
+
+- fix: Stop refunded website orders from blocking later order sync: the connector no longer fails on `Refunded` / `PartiallyRefunded`; the API updates only a known order's payment status and advances the sync cursor in one transaction (unknown orders just advance the cursor), retrying from the same cursor on failure. Amounts and items stay unchanged, no POS refund is issued, no website ACK is sent, and kitchen tickets are refused for non-Captured online orders
+
+- fix: Stop every historical reservation from popping up again after each system update or connector re-sync: reservations now record a first-received `received_at` that re-syncs never bump, and alert catch-up only recovers bookings first received in the last 12 hours that have not passed; a migration backfills existing rows from their original creation time
+
 - feat: Add timed per-item menu discounts in London time, lock campaign details when items enter an order, combine them with manual order discounts, and show promotion savings on POS, customer-display bills, and receipts
 
 - fix: Allow long customer-display bills to scroll through the final item and total; add the timed menu discount design document

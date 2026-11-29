@@ -696,7 +696,7 @@ export default function AdminPage() {
     let cancelled = false;
     const catchUpReservations = async () => {
       try {
-        const result = await api("/ops/reservations?limit=20&sort=recent");
+        const result = await api("/ops/reservations/alerts?limit=20");
         if (cancelled) return;
         const acknowledged = readAcknowledgedReservationAlerts(window.localStorage);
         setReservationAlerts((current) => mergeUnacknowledgedReservationAlerts(current, result.items, acknowledged));

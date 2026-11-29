@@ -1,6 +1,11 @@
+import { calculateTaxBreakdown, resolveVatRate } from "@qypos/shared";
+
 const MAX_RAW_PAYLOAD_BYTES = 512 * 1024;
 const MAX_TEXT_LENGTH = 1000;
 const FULFILMENT_STATUSES = new Set(["new", "preparing", "ready", "collected", "cancelled"]);
+// Website payment states that only update an already-imported order's status.
+// They never create a new inbox order, never replace its amount/items, and never trigger a POS refund.
+export const REFUND_PAYMENT_STATUSES = new Set(["Refunded", "PartiallyRefunded"]);
 
 export class OnlineOrderValidationError extends Error {
   constructor(message, code = "invalid_payload") {
@@ -85,11 +90,101 @@ export function validateOnlineOrderPayload(payload) {
   };
 }
 
+async function storeStandardRate(client) {
+  const result = await client.query("SELECT tax_rate FROM settings ORDER BY updated_at DESC LIMIT 1");
+  const rate = Number(result.rows[0]?.tax_rate ?? 0);
+  return Number.isFinite(rate) && rate >= 0 ? rate : 0;
+}
+
+async function lookupMenuVatClass(client, item) {
+  const result = await client.query(
+    `SELECT i.vat_class AS item_vat_class, c.vat_class AS category_vat_class
+     FROM menu_items i
+     LEFT JOIN menu_categories c ON c.id = i.category_id
+     WHERE lower(btrim(i.name_i18n->>'en-GB')) = lower(btrim($1))
+        OR btrim(i.name_i18n->>'zh-CN') = btrim($2)
+     ORDER BY i.active DESC, i.updated_at DESC
+     LIMIT 1`,
+    [item.nameEn, item.nameZh]
+  );
+  return result.rows[0] || null;
+}
+
+// Locks each website line's VAT treatment. Website orders are always takeaway, so a
+// dish matched (by name) to a POS cold-food item is zero-rated; unmatched dishes stay
+// standard-rated, which never under-declares VAT. Snapshots are taken on first import
+// and reused on later updates/replays; orders imported before VAT snapshots existed
+// keep a NULL breakdown (all standard-rated) so history never changes.
+async function snapshotOnlineOrderVat({ client, inbox, items }) {
+  if (!inbox.inserted) {
+    if (!inbox.tax_breakdown) return null;
+    const existing = await client.query(
+      "SELECT source_item_id, vat_class, vat_rate FROM online_order_inbox_items WHERE inbox_order_id = $1",
+      [inbox.id]
+    );
+    const bySource = new Map(existing.rows.map((row) => [row.source_item_id, row]));
+    const lines = [];
+    for (const item of items) {
+      const previous = bySource.get(item.sourceItemId);
+      if (previous) lines.push({ vatClass: previous.vat_class, vatRate: previous.vat_rate == null ? null : Number(previous.vat_rate) });
+      else lines.push(await resolveOnlineItemVat(client, item));
+    }
+    return lines;
+  }
+  const lines = [];
+  for (const item of items) lines.push(await resolveOnlineItemVat(client, item));
+  return lines;
+}
+
+async function resolveOnlineItemVat(client, item) {
+  const match = await lookupMenuVatClass(client, item);
+  return resolveVatRate({ itemClass: match?.item_vat_class, categoryClass: match?.category_vat_class, serviceType: "takeaway" });
+}
+
+export function refundStatusUpdate(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  if (!REFUND_PAYMENT_STATUSES.has(payload.paymentStatus)) return null;
+  return {
+    externalOrderId: text(payload.externalOrderId, "externalOrderId", { max: 200 }),
+    paymentStatus: payload.paymentStatus
+  };
+}
+
+async function saveSyncCursor(client, connectorId, cursor) {
+  if (!connectorId) return;
+  await client.query(
+    `INSERT INTO online_order_sync_state (connector_id, last_cursor, updated_at)
+     VALUES ($1, $2, now())
+     ON CONFLICT (connector_id) DO UPDATE SET last_cursor = EXCLUDED.last_cursor, updated_at = now()`,
+    [connectorId, cursor === undefined || cursor === null ? null : String(cursor)]
+  );
+}
+
+async function saveRefundStatus({ client, refund, connectorId, cursor }) {
+  const result = await client.query(
+    `UPDATE online_order_inbox
+     SET payment_status = $2,
+         raw_payload = jsonb_set(raw_payload, '{paymentStatus}', to_jsonb($2::text), true),
+         updated_at = now()
+     WHERE external_order_id = $1
+     RETURNING *, false AS inserted`,
+    [refund.externalOrderId, refund.paymentStatus]
+  );
+  await saveSyncCursor(client, connectorId, cursor);
+  return { inbox: result.rows[0] || null, itemCount: 0, refund, skipped: !result.rows[0] };
+}
+
 export async function saveOnlineOrderInbox({ client, payload, connectorId, cursor }) {
-  const order = validateOnlineOrderPayload(payload);
+  const refund = refundStatusUpdate(payload);
+  const order = refund ? null : validateOnlineOrderPayload(payload);
   const ownTransaction = !client.__qyposTransaction;
   if (ownTransaction) await client.query("BEGIN");
   try {
+    if (refund) {
+      const saved = await saveRefundStatus({ client, refund, connectorId, cursor });
+      if (ownTransaction) await client.query("COMMIT");
+      return saved;
+    }
     const result = await client.query(
       `INSERT INTO online_order_inbox
         (external_order_id, external_reference, payment_intent_id, payment_status, fulfilment_status, currency, total_minor, customer_payload, raw_payload, status, last_error, received_at, updated_at)
@@ -108,25 +203,34 @@ export async function saveOnlineOrderInbox({ client, payload, connectorId, curso
       [order.externalOrderId, order.externalReference, order.paymentIntentId, order.paymentStatus, order.fulfilmentStatus,
         order.currency, order.totalMinor, JSON.stringify(order.customer), JSON.stringify(order.rawPayload)]
     );
-    const inbox = result.rows[0];
+    let inbox = result.rows[0];
+    const vatLines = await snapshotOnlineOrderVat({ client, inbox, items: order.items });
     await client.query("DELETE FROM online_order_inbox_items WHERE inbox_order_id = $1", [inbox.id]);
-    for (const item of order.items) {
+    for (const [index, item] of order.items.entries()) {
+      const vat = vatLines?.[index] ?? { vatClass: null, vatRate: null };
       await client.query(
         `INSERT INTO online_order_inbox_items
-          (inbox_order_id, source_item_id, name_en, name_zh, option_label_en, option_label_zh, quantity, unit_price_minor, line_total_minor)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          (inbox_order_id, source_item_id, name_en, name_zh, option_label_en, option_label_zh, quantity, unit_price_minor, line_total_minor, vat_class, vat_rate)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [inbox.id, item.sourceItemId, item.nameEn, item.nameZh, item.optionLabelEn, item.optionLabelZh,
-          item.quantity, item.unitPriceMinor, item.lineTotalMinor]
+          item.quantity, item.unitPriceMinor, item.lineTotalMinor, vat.vatClass, vat.vatRate]
       );
     }
-    if (connectorId) {
-      await client.query(
-        `INSERT INTO online_order_sync_state (connector_id, last_cursor, updated_at)
-         VALUES ($1, $2, now())
-         ON CONFLICT (connector_id) DO UPDATE SET last_cursor = EXCLUDED.last_cursor, updated_at = now()`,
-        [connectorId, cursor === undefined || cursor === null ? null : String(cursor)]
+    if (vatLines) {
+      const standardRate = await storeStandardRate(client);
+      const taxBreakdown = calculateTaxBreakdown(
+        order.items.map((item, index) => ({ unit_price: item.lineTotalMinor / 100, quantity: 1, vat_rate: vatLines[index].vatRate })),
+        order.totalMinor / 100,
+        standardRate,
+        true // UK website prices are shown to consumers VAT-inclusive
       );
+      const updated = await client.query(
+        "UPDATE online_order_inbox SET tax_breakdown = $2::jsonb WHERE id = $1 RETURNING *",
+        [inbox.id, JSON.stringify(taxBreakdown)]
+      );
+      if (updated.rows[0]) inbox = { ...updated.rows[0], inserted: inbox.inserted };
     }
+    await saveSyncCursor(client, connectorId, cursor);
     if (ownTransaction) await client.query("COMMIT");
     return { inbox, itemCount: order.items.length, order };
   } catch (error) {

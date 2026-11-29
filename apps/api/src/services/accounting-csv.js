@@ -105,33 +105,90 @@ function accountingValues(order) {
   };
 }
 
-function buildDailyRows(orderRows) {
+// Splits an order's net sales and VAT into standard-rated and zero-rated parts.
+// Orders without a per-rate breakdown (everything before VAT classes existed)
+// were single-rate, so all of their net sales count as standard-rated.
+export function vatSplit(order) {
+  const breakdown = Array.isArray(order.tax_breakdown) ? order.tax_breakdown : null;
+  if (!breakdown?.length) {
+    return { standardNet: numberOf(order.net_sales), standardTax: numberOf(order.tax), zeroNet: 0 };
+  }
+  return breakdown.reduce((split, bucket) => {
+    if (numberOf(bucket.rate) > 0) {
+      split.standardNet += numberOf(bucket.net);
+      split.standardTax += numberOf(bucket.tax);
+    } else {
+      split.zeroNet += numberOf(bucket.net);
+    }
+    return split;
+  }, { standardNet: 0, standardTax: 0, zeroNet: 0 });
+}
+
+function zonedDateKey(value, timeZone) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return localDateKey(value);
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
+// Website orders store a VAT-inclusive total. Orders imported with a VAT snapshot
+// use it; older ones are treated as fully standard-rated at the store's tax rate.
+export function websiteVat(order, standardRate) {
+  const gross = moneyNumber(numberOf(order.total_minor) / 100);
+  const split = vatSplit(Array.isArray(order.tax_breakdown) && order.tax_breakdown.length
+    ? { tax_breakdown: order.tax_breakdown }
+    : (() => {
+      const net = moneyNumber(gross / (1 + numberOf(standardRate)));
+      return { net_sales: net, tax: moneyNumber(gross - net) };
+    })());
+  return {
+    gross,
+    net: moneyNumber(split.standardNet + split.zeroNet),
+    tax: moneyNumber(split.standardTax),
+    standardNet: moneyNumber(split.standardNet),
+    standardTax: moneyNumber(split.standardTax),
+    zeroNet: moneyNumber(split.zeroNet)
+  };
+}
+
+function emptyDay(day) {
+  return {
+    day,
+    orders: 0,
+    complimentary_orders: 0,
+    dine_in_orders: 0,
+    takeaway_orders: 0,
+    items_sold: 0,
+    subtotal: 0,
+    discount: 0,
+    net_sales: 0,
+    tax: 0,
+    service_charge: 0,
+    total: 0,
+    recorded_income: 0,
+    cash_recorded_income: 0,
+    card_recorded_income: 0,
+    retained_amount: 0,
+    settled_amount: 0,
+    refund_due: 0,
+    reconciliation_difference: 0,
+    non_zero_orders: 0,
+    standard_net: 0,
+    standard_tax: 0,
+    zero_net: 0,
+    website_orders: 0,
+    website_gross: 0,
+    website_net: 0,
+    website_tax: 0,
+    website_zero_net: 0
+  };
+}
+
+function buildDailyRows(orderRows, websiteOrderRows = [], { standardRate = 0, timeZone = "Europe/London" } = {}) {
   const days = new Map();
   for (const order of orderRows) {
     const day = localDateKey(order.business_day || order.created_at);
     const payment = accountingValues(order);
-    const current = days.get(day) || {
-      day,
-      orders: 0,
-      complimentary_orders: 0,
-      dine_in_orders: 0,
-      takeaway_orders: 0,
-      items_sold: 0,
-      subtotal: 0,
-      discount: 0,
-      net_sales: 0,
-      tax: 0,
-      service_charge: 0,
-      total: 0,
-      recorded_income: 0,
-      cash_recorded_income: 0,
-      card_recorded_income: 0,
-      retained_amount: 0,
-      settled_amount: 0,
-      refund_due: 0,
-      reconciliation_difference: 0,
-      non_zero_orders: 0
-    };
+    const current = days.get(day) || emptyDay(day);
     current.orders += 1;
     current.complimentary_orders += order.is_complimentary ? 1 : 0;
     current.dine_in_orders += order.service_type === "dine_in" ? 1 : 0;
@@ -151,6 +208,21 @@ function buildDailyRows(orderRows) {
     current.refund_due += payment.refundDue;
     current.reconciliation_difference += payment.reconciliationDifference;
     current.non_zero_orders += numberOf(order.total) > 0 ? 1 : 0;
+    const vat = vatSplit(order);
+    current.standard_net += vat.standardNet;
+    current.standard_tax += vat.standardTax;
+    current.zero_net += vat.zeroNet;
+    days.set(day, current);
+  }
+  for (const order of websiteOrderRows) {
+    const day = zonedDateKey(order.source_created_at || order.received_at, timeZone);
+    const current = days.get(day) || emptyDay(day);
+    const vat = websiteVat(order, standardRate);
+    current.website_orders += 1;
+    current.website_gross += vat.gross;
+    current.website_net += vat.net;
+    current.website_tax += vat.tax;
+    current.website_zero_net += vat.zeroNet;
     days.set(day, current);
   }
   return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
@@ -196,7 +268,24 @@ export function buildAccountingRows({
     ? "标价含税 / Tax included in listed prices"
     : "标价未含税 / Tax added to listed prices";
   const orderAccounting = sumOrderAccounting(orderRows);
-  const dailyRows = buildDailyRows(orderRows);
+  const standardRate = numberOf(settings.tax_rate);
+  const dailyRows = buildDailyRows(orderRows, websiteOrderRows, { standardRate, timeZone });
+  const websiteTotals = websiteOrderRows.reduce((total, order) => {
+    const vat = websiteVat(order, standardRate);
+    total.orders += 1;
+    total.gross += vat.gross;
+    total.net += vat.net;
+    total.tax += vat.tax;
+    total.zeroNet += vat.zeroNet;
+    return total;
+  }, { orders: 0, gross: 0, net: 0, tax: 0, zeroNet: 0 });
+  const vatTotals = orderRows.reduce((total, order) => {
+    const vat = vatSplit(order);
+    total.standardNet += vat.standardNet;
+    total.standardTax += vat.standardTax;
+    total.zeroNet += vat.zeroNet;
+    return total;
+  }, { standardNet: 0, standardTax: 0, zeroNet: 0 });
   const summary = report.summary || {};
   const rows = [
     ["QYPOS 会计销售导出 / Accounting Sales Export"],
@@ -237,6 +326,17 @@ export function buildAccountingRows({
     summaryRow("待退款 / Refund due", moneyNumber(orderAccounting.refundDue), "付款后调低订单金额形成的应退差额 / Amount due back after a paid order is reduced"),
     summaryRow("对账差异 / Reconciliation difference", moneyNumber(orderAccounting.reconciliationDifference), "正常应为 0；非 0 需核查付款记录 / Expected 0; investigate payment records when non-zero"),
     summaryRow("客单价 / Average ticket", moneyNumber(summary.average_ticket), "营业额 ÷ 非零已结账订单数 / Revenue ÷ non-zero paid orders"),
+    summaryRow("标准税率净销售额 / Standard-rated net sales", moneyNumber(vatTotals.standardNet), "按标准税率计 VAT 的净销售额；历史订单全部计入此项 / Net sales charged at the standard VAT rate; all historical orders count here"),
+    summaryRow("标准税率税额 / Standard-rated tax", moneyNumber(vatTotals.standardTax), "标准税率部分的 VAT / VAT on the standard-rated part"),
+    summaryRow("零税率净销售额 / Zero-rated net sales", moneyNumber(vatTotals.zeroNet), "外带冷食等 0% VAT 销售额；标准 + 零税率 = 净销售额 / Zero-rated sales such as cold takeaway food; standard + zero-rated = net sales"),
+    summaryRow("网站订单数 / Website orders", websiteTotals.orders, "网站已收款（Captured）订单；退款订单不计入 / Captured website orders; refunded orders are excluded"),
+    summaryRow("网站营业额 / Website revenue", moneyNumber(websiteTotals.gross), "网站订单含税总额 / VAT-inclusive website order totals"),
+    summaryRow("网站净销售额 / Website net sales", moneyNumber(websiteTotals.net), "网站营业额 - 网站税额 / Website revenue - website tax"),
+    summaryRow("网站税额 / Website tax", moneyNumber(websiteTotals.tax), "网站订单 VAT；按菜名匹配 POS 菜单的冷食为 0%，未匹配和历史订单按标准税率 / Website VAT; dishes matched by name to POS cold food are 0%, unmatched and historical orders use the standard rate"),
+    summaryRow("网站零税率净销售额 / Website zero-rated net sales", moneyNumber(websiteTotals.zeroNet), "网站外带冷食 0% VAT 销售额 / Zero-rated website cold takeaway food"),
+    summaryRow("合计营业额 / Combined revenue", moneyNumber(numberOf(summary.revenue) + websiteTotals.gross), "店内营业额 + 网站营业额 / POS revenue + website revenue"),
+    summaryRow("合计净销售额 / Combined net sales", moneyNumber(numberOf(summary.net_sales) + websiteTotals.net), "店内净销售额 + 网站净销售额 / POS net sales + website net sales"),
+    summaryRow("合计税额 / Combined tax", moneyNumber(numberOf(summary.tax) + websiteTotals.tax), "店内税额 + 网站税额 / POS tax + website tax"),
     [],
     ["支付方式汇总 / Payment Method Summary"],
     [
@@ -280,7 +380,17 @@ export function buildAccountingRows({
       `保留现金 / Retained cash (${currency})`,
       `待退款 / Refund due (${currency})`,
       `对账差异 / Reconciliation difference (${currency})`,
-      `客单价 / Average ticket (${currency})`
+      `客单价 / Average ticket (${currency})`,
+      `标准税率净销售额 / Standard-rated net sales (${currency})`,
+      `标准税率税额 / Standard-rated tax (${currency})`,
+      `零税率净销售额 / Zero-rated net sales (${currency})`,
+      "网站订单 / Website orders",
+      `网站营业额 / Website revenue (${currency})`,
+      `网站净销售额 / Website net sales (${currency})`,
+      `网站税额 / Website tax (${currency})`,
+      `网站零税率净销售额 / Website zero-rated net sales (${currency})`,
+      `合计营业额 / Combined revenue (${currency})`,
+      `合计税额 / Combined tax (${currency})`
     ],
     ...dailyRows.map((day) => [
       day.day,
@@ -301,7 +411,17 @@ export function buildAccountingRows({
       moneyNumber(day.retained_amount),
       moneyNumber(day.refund_due),
       moneyNumber(day.reconciliation_difference),
-      moneyNumber(day.non_zero_orders ? day.total / day.non_zero_orders : 0)
+      moneyNumber(day.non_zero_orders ? day.total / day.non_zero_orders : 0),
+      moneyNumber(day.standard_net),
+      moneyNumber(day.standard_tax),
+      moneyNumber(day.zero_net),
+      day.website_orders,
+      moneyNumber(day.website_gross),
+      moneyNumber(day.website_net),
+      moneyNumber(day.website_tax),
+      moneyNumber(day.website_zero_net),
+      moneyNumber(day.total + day.website_gross),
+      moneyNumber(day.tax + day.website_tax)
     ]),
     [],
     ["已结账订单账簿 / Paid Order Ledger"],
@@ -329,44 +449,100 @@ export function buildAccountingRows({
       `待退款 / Refund due (${currency})`,
       `对账差异 / Reconciliation difference (${currency})`,
       "优惠或调整原因 / Discount or adjustment reason",
-      "订单备注 / Order notes"
+      "订单备注 / Order notes",
+      `标准税率净销售额 / Standard-rated net sales (${currency})`,
+      `标准税率税额 / Standard-rated tax (${currency})`,
+      `零税率净销售额 / Zero-rated net sales (${currency})`,
+      "来源 / Source"
     ],
-    ...orderRows.map((order) => {
-      const payment = accountingValues(order);
-      return [
-        localDateKey(order.business_day || order.created_at),
-        order.order_no,
-        timestampCell(order.created_at, timeZone),
-        timestampCell(order.paid_at, timeZone),
-        bilingualServiceType(order.service_type),
-        numberOf(order.guests),
-        numberOf(order.items_sold),
-        paymentMethodList(order.payment_methods),
-        String(order.payment_providers || "")
-          .split("+")
-          .map((provider) => paymentProviderLabel(provider.trim()))
-          .filter(Boolean)
-          .join(" + "),
-        moneyNumber(order.subtotal),
-        moneyNumber(order.discount),
-        moneyNumber(order.net_sales),
-        moneyNumber(order.tax),
-        moneyNumber(order.service_charge),
-        moneyNumber(order.total),
-        payment.tendered,
-        payment.changeDue,
-        payment.retained,
-        payment.recordedIncome,
-        payment.settledAmount,
-        payment.refundDue,
-        payment.reconciliationDifference,
-        order.discount_reason || "",
-        order.notes || ""
-      ];
-    }),
+    ...[...orderRows.map((order) => ({ kind: "pos", order, at: order.created_at })),
+      ...websiteOrderRows.map((order) => ({ kind: "website", order, at: order.source_created_at || order.received_at }))]
+      .sort((left, right) => new Date(left.at).getTime() - new Date(right.at).getTime())
+      .map(({ kind, order }) => kind === "website" ? websiteLedgerRow(order, { standardRate, timeZone }) : posLedgerRow(order, timeZone))
+  ];
+  return rows.concat(websiteSectionRows({ report, websiteOrderRows, currency, timeZone, standardRate }));
+}
+
+function posLedgerRow(order, timeZone) {
+  const payment = accountingValues(order);
+  const vat = vatSplit(order);
+  return [
+    localDateKey(order.business_day || order.created_at),
+    order.order_no,
+    timestampCell(order.created_at, timeZone),
+    timestampCell(order.paid_at, timeZone),
+    bilingualServiceType(order.service_type),
+    numberOf(order.guests),
+    numberOf(order.items_sold),
+    paymentMethodList(order.payment_methods),
+    String(order.payment_providers || "")
+      .split("+")
+      .map((provider) => paymentProviderLabel(provider.trim()))
+      .filter(Boolean)
+      .join(" + "),
+    moneyNumber(order.subtotal),
+    moneyNumber(order.discount),
+    moneyNumber(order.net_sales),
+    moneyNumber(order.tax),
+    moneyNumber(order.service_charge),
+    moneyNumber(order.total),
+    payment.tendered,
+    payment.changeDue,
+    payment.retained,
+    payment.recordedIncome,
+    payment.settledAmount,
+    payment.refundDue,
+    payment.reconciliationDifference,
+    order.discount_reason || "",
+    order.notes || "",
+    moneyNumber(vat.standardNet),
+    moneyNumber(vat.standardTax),
+    moneyNumber(vat.zeroNet),
+    "店内 POS / In-store POS"
+  ];
+}
+
+// Website orders share the ledger columns so the daily and order sheets show full
+// takings; they were paid online, so tendered = settled = order total, with no change.
+function websiteLedgerRow(order, { standardRate, timeZone }) {
+  const vat = websiteVat(order, standardRate);
+  return [
+    zonedDateKey(order.source_created_at || order.received_at, timeZone),
+    order.external_reference,
+    timestampCell(order.source_created_at, timeZone),
+    timestampCell(order.source_created_at, timeZone),
+    "网站订单 / Website order",
+    "",
+    numberOf(order.items_sold),
+    "网站在线支付 / Website online payment",
+    "网站 / Website",
+    vat.gross,
+    0,
+    vat.net,
+    vat.tax,
+    0,
+    vat.gross,
+    vat.gross,
+    0,
+    0,
+    vat.gross,
+    vat.gross,
+    0,
+    0,
+    "",
+    `网站订单 ID / Website order ID: ${order.external_order_id || ""}`,
+    vat.standardNet,
+    vat.standardTax,
+    vat.zeroNet,
+    "网站 / Website"
+  ];
+}
+
+function websiteSectionRows({ report, websiteOrderRows, currency, timeZone, standardRate }) {
+  return [
     [],
     ["网站销售 / Website Sales"],
-    ["统计说明 / Scope", "网站已捕获付款订单快照，独立于店内 POS 订单及付款，避免重复记账 / Captured website-order snapshots, kept separate from POS orders and payments to avoid double counting"],
+    ["统计说明 / Scope", "网站已捕获付款订单；已同时计入每日汇总与订单账簿（来源列为“网站”），本页为明细核对 / Captured website orders; also included in the daily summary and order ledger (Source = Website); this sheet is the detail for checking"],
     ["网站订单数 / Website orders", numberOf(report.websiteSales?.orders)],
     ["网站菜品份数 / Website items sold", numberOf(report.websiteSales?.items_sold)],
     [`网站营业额 / Website gross sales (${report.websiteSales?.currency || currency})`, moneyNumber(report.websiteSales?.gross_sales)],
@@ -380,21 +556,28 @@ export function buildAccountingRows({
       "付款状态 / Payment status",
       "菜品份数 / Items sold",
       "币种 / Currency",
-      "订单总额 / Order total (source currency)"
+      "订单总额 / Order total (source currency)",
+      "净销售额 / Net sales (source currency)",
+      "税额 / Tax (source currency)",
+      "零税率净销售额 / Zero-rated net sales (source currency)"
     ],
-    ...websiteOrderRows.map((order) => [
-      order.external_reference,
-      order.external_order_id,
-      timestampCell(order.source_created_at, timeZone),
-      timestampCell(order.received_at, timeZone),
-      order.payment_status,
-      numberOf(order.items_sold),
-      String(order.currency || currency).toUpperCase(),
-      moneyNumber(numberOf(order.total_minor) / 100)
-    ])
+    ...websiteOrderRows.map((order) => {
+      const vat = websiteVat(order, standardRate);
+      return [
+        order.external_reference,
+        order.external_order_id,
+        timestampCell(order.source_created_at, timeZone),
+        timestampCell(order.received_at, timeZone),
+        order.payment_status,
+        numberOf(order.items_sold),
+        String(order.currency || currency).toUpperCase(),
+        vat.gross,
+        vat.net,
+        vat.tax,
+        vat.zeroNet
+      ];
+    })
   ];
-
-  return rows;
 }
 
 export function buildAccountingCsv(options) {

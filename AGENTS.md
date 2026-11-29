@@ -107,7 +107,7 @@ ESLint 配置有意保持精简：仅 `js.configs.recommended`（核心是 `no-u
 | `apps/api/src/services/printers.js` | 打印机配置与选择 |
 | `apps/api/src/services/dojo.js` | Dojo 刷卡支付集成 |
 | `apps/api/src/services/validation.js` | 支付金额校验 |
-| `apps/api/src/services/accounting-csv.js` | 中英双语会计 CSV 结构、公式说明与安全序列化 |
+| `apps/api/src/services/accounting-csv.js` | 中英双语会计 CSV 结构、公式说明与安全序列化（含 POS/网站 VAT 拆分与网站订单并入每日汇总、账簿） |
 | `apps/api/src/services/accounting-xlsx.js` | 多工作表会计 Excel 导出与格式 |
 | `apps/api/src/routes/menu-discounts.js` | 限时菜品折扣活动的查询、创建和编辑接口 |
 | `apps/api/src/services/menu-discounts.js` | 活动输入校验与生效活动选择 |
@@ -147,13 +147,16 @@ ESLint 配置有意保持精简：仅 `js.configs.recommended`（核心是 `no-u
 | `apps/printer-service/src/worker.js` | 打印 worker（含指数退避重连） |
 | `apps/online-order-connector/src/worker.js` | 网站在线订单与预约 SSE Connector（独立游标、详情拉取、幂等导入、ACK 重试） |
 | `apps/api/src/routes/online-orders.js` | 在线订单收件箱管理接口与 Connector 内部导入接口 |
-| `apps/api/src/services/online-order-inbox.js` | 在线订单 payload 校验与事务性幂等保存 |
+| `apps/api/src/services/online-order-inbox.js` | 在线订单 payload 校验、事务性幂等保存、退款状态更新与 VAT 快照 |
 | `apps/api/src/routes/reservations.js` | 网站预约后台读取与 Connector 内部同步/ACK 接口 |
 | `apps/api/src/services/reservation-inbox.js` | 预约 payload 校验、事务性 UPSERT、独立游标与 pending ACK 保存 |
 | `db/migrations/033_reservation_inbox.sql` | 网站预约、同步游标与待 ACK 队列表 |
 | `db/migrations/034_online_order_fulfilment_status.sql` | 网络订单履约状态字段、约束与索引 |
 | `db/migrations/035_complete_historical_online_orders.sql` | 履约功能上线时将既有历史网络订单本地回填为已完成 |
 | `db/migrations/036_timed_menu_discounts.sql` | 限时菜品折扣活动与订单优惠快照 |
+| `db/migrations/037_reservation_received_at.sql` | 预约首次接收时间 `received_at`，防止重新同步后历史预约重复弹窗 |
+| `db/migrations/038_vat_classes.sql` | 菜单分类/菜品 VAT 类别、订单行 VAT 快照与订单 `tax_breakdown`（外带冷食 0%） |
+| `db/migrations/039_online_order_vat.sql` | 网站订单行 VAT 快照与订单 `tax_breakdown`（按菜名匹配 POS 冷食） |
 | `apps/api/src/routes/customer-display.js` | 顾客屏状态、账单、抽奖触发与清屏接口 |
 | `apps/api/src/routes/lottery.js` | 抽奖活动、奖项、开奖记录与兑奖接口 |
 | `apps/api/src/services/customer-display.js` | 顾客账单脱敏白名单与 Redis 状态发布 |
@@ -161,7 +164,7 @@ ESLint 配置有意保持精简：仅 `js.configs.recommended`（核心是 `no-u
 | `apps/web/src/app/customer-display/` | 固定地址顾客屏 Logo、账单、轮盘与结果页面 |
 | `apps/web/src/app/admin/_components/lottery-view.jsx` | 后台抽奖活动与顾客屏设置界面 |
 | `db/migrations/022_customer_display_lottery.sql` | 顾客屏设置与抽奖活动/奖项/票据/记录表 |
-| `packages/shared/src/index.js` | 共享工具函数 |
+| `packages/shared/src/index.js` | 共享工具函数（含 `calculateTotals` 按税率分组的 VAT 计算与 `resolveVatRate` 冷食/热食判定） |
 | `db/init.sql` | 数据库 schema + 种子数据 |
 | `db/migrations/` | 增量迁移脚本 |
 | `tests/helpers.mjs` | 共享测试辅助模块 |

@@ -109,3 +109,41 @@ test("formats website summary money with two decimal places", () => {
   assert.equal(grossSalesRow[1].format, "#,##0.00");
   assert.equal(averageOrderRow[1].format, "#,##0.00");
 });
+
+test("website orders appear in the summary, daily summary and order ledger with VAT", () => {
+  const sheets = buildAccountingWorkbookSheets({
+    ...options,
+    settings: { ...options.settings, tax_rate: 0.2 },
+    websiteOrderRows: [
+      { ...options.websiteOrderRows[0], total_minor: 1800,
+        tax_breakdown: [{ rate: 0.2, gross: 12, net: 10, tax: 2 }, { rate: 0, gross: 6, net: 6, tax: 0 }] },
+      // Imported before VAT snapshots: treated as fully standard-rated.
+      { ...options.websiteOrderRows[0], external_reference: "GN-WEB-OLD", external_order_id: "old", total_minor: 1200, tax_breakdown: null }
+    ]
+  });
+  const summary = new Map(sheets[0].rows.map((row) => [row[0], row[1]]));
+  assert.equal(summary.get("网站营业额 / Website revenue"), 30);
+  assert.equal(summary.get("网站税额 / Website tax"), 4);
+  assert.equal(summary.get("网站零税率净销售额 / Website zero-rated net sales"), 6);
+  assert.equal(summary.get("合计营业额 / Combined revenue"), 42);
+  assert.equal(summary.get("合计税额 / Combined tax"), 6);
+
+  const dailyHeader = sheets[2].rows[0];
+  const day = sheets[2].rows[1];
+  assert.equal(day[dailyHeader.indexOf("网站订单 / Website orders")], 2);
+  assert.equal(day[dailyHeader.indexOf("网站营业额 / Website revenue (GBP)")], 30);
+  assert.equal(day[dailyHeader.indexOf("合计营业额 / Combined revenue (GBP)")], 42);
+  // POS columns keep their original positions.
+  assert.equal(dailyHeader[14], "银行卡实收入账 / Card recorded income (GBP)");
+
+  const ledgerHeader = sheets[3].rows[0];
+  const sourceIndex = ledgerHeader.indexOf("来源 / Source");
+  assert.equal(sourceIndex, ledgerHeader.length - 1);
+  const websiteRows = sheets[3].rows.filter((row) => row[sourceIndex] === "网站 / Website");
+  assert.equal(websiteRows.length, 2);
+  const newer = websiteRows.find((row) => row[1] === "GN-WEB-1");
+  assert.equal(newer[ledgerHeader.indexOf("订单总额 / Order total (GBP)")], 18);
+  assert.equal(newer[ledgerHeader.indexOf("税额 / Tax (GBP)")], 2);
+  assert.equal(newer[ledgerHeader.indexOf("零税率净销售额 / Zero-rated net sales (GBP)")], 6);
+  assert.equal(sheets[3].rows[1][1], "D260701-001", "ledger stays in time order with POS first here");
+});
